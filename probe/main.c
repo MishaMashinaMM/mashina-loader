@@ -278,6 +278,18 @@ static int confirm_hold(unsigned hold_ticks){
     return 0;
 }
 #ifdef ML_FWSC_BROWSER
+/* Confirmation is a new independent PLAY press/release after the validated
+ * target and full-backup match are displayed. The browser selection event
+ * cannot carry over. The existing 120-second cancellation remains. */
+static int confirm_play_press(void){
+    ml_browser_keys keys={0};
+    uint32_t start=fm1_ticks();
+    while((uint32_t)(fm1_ticks()-start)<120u*1000000u*FM1_TICKS_PER_US){
+        if(ml_browser_confirm_tick(&keys,play_down()))return 1;
+        fm1_wdt_feed();fm1_delay_ms(1);
+    }
+    return 0;
+}
 static ml_browser_page browser_page;
 static const ml_browser_file *browser_selected;
 static void browser_alias_line(char line[40],const ml_browser_file *f){
@@ -677,8 +689,8 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE4_PREFLIGHT_ONLY
     ml_device_close();
 #else
-    /* No write-enable/erase/program before this separate physical hold.
-     * The original first PLAY hold is never sufficient. */
+    /* No write-enable/erase/program before a separate physical confirmation.
+     * The original browser selection or transport confirmation is never sufficient. */
     lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"BACKUP MATCH OK",0x07e0,2);
 #ifdef PHASE4_ONE_SECTOR
@@ -711,7 +723,7 @@ __attribute__((noreturn)) void probe_main(void){
 #endif /* standard */
 #endif /* one sector */
 #ifdef ML_FWSC_BROWSER
-    textline(144,"PRESS AND HOLD PLAY 2 SEC",0xffff,1);
+    textline(144,"PRESS AND RELEASE PLAY TO INSTALL",0xffff,1);
 #else
     textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
 #endif
@@ -723,7 +735,11 @@ __attribute__((noreturn)) void probe_main(void){
         textline(196,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
     }
 #endif
+#ifdef ML_FWSC_BROWSER
+    if(!confirm_play_press()){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
+#else
     if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
+#endif
 #ifdef ML_STANDARD_INSTALL
     if(ml_device_arm_standard(install_state.allowed)){
 #else

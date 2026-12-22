@@ -2,7 +2,7 @@
 
 P7b physically passed filename selection and a standard read-only dry run of SUM-1 on the stock-bootloader FM1. P8 tests the resident candidate's **actual** USB-to-RAM installer launch, not a fixture and not another firmware-specific installer. The bootloader itself is not programmed.
 
-**Physical result (2026-12-22, build 8ba3ead):** Owner reported successful USB installer execution, SELECT forward/backward, OCT buttons and PLAY selection leading to DRY RUN OK. Exact file count and normal reboot were not separately reported. This is a read-only result; no generic application flash has yet been tested. See [standard write test](TESTING_STANDARD_WRITE.md) for the next step.
+**Physical result (2026-12-22, build 8ba3ead):** Owner reported successful USB installer execution, SELECT forward/backward, OCT buttons and PLAY selection leading to DRY RUN OK. Exact file count and normal reboot were not separately reported. The subsequent generic P8 application write also succeeded: INSTALL OK and working MASHINA SAMPLER after restart (owner report). See [standard write test](TESTING_STANDARD_WRITE.md).
 
 ## Preparation and test (no flash writes)
 

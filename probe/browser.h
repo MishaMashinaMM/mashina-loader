@@ -261,6 +261,12 @@ static ml_browser_event ml_browser_tick(ml_browser_keys *k,unsigned buttons,unsi
     if(k->enc_sub<=-4){k->enc_sub=0;return ML_KEY_PREV;}
     return ML_KEY_NONE;
 }
+/* A new state object is used when the install confirmation appears.
+ * Only a fresh debounced press AND release is accepted; a button already
+ * held on entry or a bounced contact never confirms. No hold threshold. */
+static int ml_browser_confirm_tick(ml_browser_keys *k,int play){
+    return ml_browser_tick(k,(unsigned)!!play,0)==ML_KEY_SELECT;
+}
 #define ML_BROWSER_ROWS 6u
 /* Keep the selected row visible, moving the viewport only at an edge. */
 static uint32_t ml_browser_top(uint32_t top,uint32_t selected){

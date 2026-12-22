@@ -261,6 +261,25 @@ static void keys(void){
     assert(!ml_device_supported_write(0x856014,2097152));
     puts("SELECT clockwise/counterclockwise, bounce, PLAY release, OCT fallback, viewport, NOR gates OK");
 }
-int main(void){basic();crossing();length();invalid();bounds();pagination();keys();
+static void confirmation(void){
+    ml_browser_keys k={0};
+    /* The previous selection/hold cannot confirm merely by releasing. */
+    for(unsigned i=0;i<100;i++)assert(!ml_browser_confirm_tick(&k,1));
+    for(unsigned i=0;i<12;i++)assert(!ml_browser_confirm_tick(&k,0));
+    /* Contact bounce, then a short normal press/release (no two-second hold). */
+    assert(!ml_browser_confirm_tick(&k,1));assert(!ml_browser_confirm_tick(&k,0));
+    for(unsigned i=0;i<30;i++)assert(!ml_browser_confirm_tick(&k,1));
+    for(unsigned i=0;i<11;i++)assert(!ml_browser_confirm_tick(&k,0));
+    assert(ml_browser_confirm_tick(&k,0));
+    for(unsigned i=0;i<100;i++)assert(!ml_browser_confirm_tick(&k,0));
+    /* A fresh screen already released: still requires a distinct press. */
+    memset(&k,0,sizeof k);
+    for(unsigned i=0;i<50;i++)assert(!ml_browser_confirm_tick(&k,0));
+    for(unsigned i=0;i<12;i++)assert(!ml_browser_confirm_tick(&k,1));
+    for(unsigned i=0;i<11;i++)assert(!ml_browser_confirm_tick(&k,0));
+    assert(ml_browser_confirm_tick(&k,0));
+    puts("Independent single PLAY confirmation, held-button release gate and bounce OK");
+}
+int main(void){basic();crossing();length();invalid();bounds();pagination();keys();confirmation();
     puts("All native FWSC browser tests passed");return 0;}
 
