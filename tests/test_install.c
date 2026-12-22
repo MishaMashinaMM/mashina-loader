@@ -48,7 +48,7 @@ static void setup(void){
 }
 static void prepared(void){
     assert(ml_install_prepare(&io,&s)==ML_INSTALL_OK);
-    assert(s.prepared&&s.changed==4&&s.matching==139&&s.reset_nonblank==4);
+    assert(s.prepared&&s.changed==4&&s.matching==139&&s.reset_nonblank==FWSC_PLAN_RESET_COUNT);
     assert(!t.erase_count&&!t.pages);
 }
 static void verify_sha(void){
@@ -90,7 +90,15 @@ int main(void){
     puts("Corrupt readback stops");
     setup();prepared();
     assert(ml_install_execute(&io,&s)==ML_INSTALL_OK);
-    assert(s.app_written==4&&s.reset_written==4&&t.erase_count==8&&t.erased[4]==8);
+    assert(s.app_written==4&&s.reset_written==FWSC_PLAN_RESET_COUNT&&t.erase_count==4+FWSC_PLAN_RESET_COUNT&&t.erased[4]==4+FWSC_PLAN_RESET_COUNT);
+#ifdef ML_MASHINA_TRANSITION
+    assert(t.erased[0xa0]&&t.erased[0xa1]);
+    assert(!t.erased[0xd6]&&!t.erased[0xd7]&&!t.erased[0xfc]&&!t.erased[0xfd]);
+    assert(!ml_install_reset(0xd6000)&&!ml_install_reset(0xd7000)&&!ml_install_reset(0xfc000)&&!ml_install_reset(0xfd000));
+    assert(ml_install_reset(0xa0000)&&ml_install_reset(0xa1000)&&!ml_install_reset(0xa2000)&&!ml_install_reset(0xa0001));
+#else
+    assert(!t.erased[0xa0]&&!t.erased[0xa1]);
+#endif
     assert(ml_install_verify(&io,&s)==ML_INSTALL_OK&&s.verified==256);
     for(uint32_t a=0;a<ML_CAPACITY;a+=ML_SECTOR){
         if(ml_install_app(a))assert(!memcmp(t.flash+a,t.source+a,ML_SECTOR));
@@ -107,6 +115,12 @@ int main(void){
     t.before[0xff000]^=1;
     assert(ml_install_verify(&io,&s)==ML_INSTALL_CHANGED_SOURCE&&s.verified<256);
     puts("Changed preserved-data source caught");
+#ifdef ML_MASHINA_TRANSITION
+    setup();prepared();
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_STATE&&!t.erase_count);
+    puts("HYBRID single-sector probe disabled in P5a");
+    puts("All MASHINA-transition NOR tests passed");
+#else
     setup();t.probe=1;prepared();
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_OK&&s.verified==256);
     assert(t.erase_count==1&&t.erased[ML_PROBE_ADDR/ML_SECTOR]==1&&t.pages==16);
@@ -125,5 +139,6 @@ int main(void){
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_READBACK&&!s.executed);
     puts("Post-restore full-flash mismatch caught");
     puts("All 15 installation and single-sector tests passed");
+#endif
     return 0;
 }

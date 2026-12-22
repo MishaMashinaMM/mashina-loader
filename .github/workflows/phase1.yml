@@ -139,3 +139,17 @@ jobs:
           name: mashina-loader-phase4d-HYBRID-EXPERIMENTAL-WRITES
           path: build/phase4d-artifact/
           if-no-files-found: error
+      - name: Test exact HYBRID to MASHINA transition and simulated NOR
+        run: make phase5a-test
+      - name: Build experimental HYBRID to MASHINA installer
+        run: |
+          set -o pipefail
+          make phase5a-ram 2>&1 | tee phase5a-build-log.txt
+          cp phase5a-build-log.txt build/phase5a-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase5a-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase5a-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase5a-HYBRID-TO-MASHINA-EXPERIMENTAL
+          path: build/phase5a-artifact/
+          if-no-files-found: error

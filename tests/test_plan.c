@@ -39,7 +39,7 @@ int main(int argc,char **argv){
     rc=fwsc_check_device(read_at,&dev,dev.size,0x980f,&app,info.members[info.flash_index].size,&device);
     if(rc)goto fail;
     if(!strcmp(argv[3],"io"))dev.fail_at=0x80000u;
-    if(!strcmp(argv[3],"reset_io"))dev.fail_at=0xfd123u;
+    if(!strcmp(argv[3],"reset_io"))dev.fail_at=fwsc_reset_addr(FWSC_PLAN_RESET_COUNT-1)+0x123u;
     rc=fwsc_compare_plan(read_at,&dev,&w,&device,&plan);
     if(rc){
         if(plan.compared||plan.changed||plan.matching||plan.reset_nonblank)return 3;

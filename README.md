@@ -50,7 +50,13 @@ At the owner's request the independent recovery check is postponed for an experi
 
 The P4c test passed including normal HYBRID reboot. A separate named P4d artifact is available only for the same backed-up physical FM1 and HYBRID-to-HYBRID clean installation. Independent recovery is unverified on stock bootloader: the owner must explicitly accept the risk before performing any writes. Physical test passed: 127 app sectors written, four reset sectors erased, all 256 sectors verified, stock boot and reserve unchanged. HYBRID booted and played factory sounds after restart, consistent with the requested clean install. The stock boot and unit reserve remain never-writable. [Testing procedure and limitations](docs/TESTING_PHASE4D.md).
 
+## Phase 5a — HYBRID to MASHINA (experimental)
+P3c hardware confirmed package FM-1_924 (MASHINA v1.1), package/device key 980F, JEDEC 856014 and stock boot/key layout. P5a is a separate RAM build allowing only the exact HYBRID source tag and MASHINA LIB96/MPS2 ABI target tag, with the same application range and a different reset policy (0xA0000, 0xA1000). The exact v1.1 identity, 32-byte tags, geometry and key are checked before authorization. Residual flat-project ownership outside the two reset markers is rejected before writing. The two target markers are erased before the application header is committed; all other non-app sectors are preserved through readback. This follows the destination firmware's documented loader reset set, while retaining the P4d header-last protocol. No permanent loader or universal policy yet. Physical cross-family installation is pending; stock external recovery is still unverified. [Test instructions](docs/TESTING_PHASE5A.md).
+
 ## Build and test
+
+- `make phase5a-test`: synthetic cross-family plan and simulated NOR tests.
+- `make phase5a-ram`: experimental HYBRID → MASHINA RAM installer; fresh exact backup and separate physical confirmation required.
 
 - `make test`: host-side read-only FAT32 tests (ASan/UBSan).
 - `make cross TOOLCHAIN=/path/to/pi32v2-llvm`: real FM1 RAM probe + matching fixture, with ELF RAM bounds checks. The pinned cross-toolchain is configured in GitHub Actions.

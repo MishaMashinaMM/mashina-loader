@@ -394,7 +394,13 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efus
  * Profile derived from mashina-hybrid firmware/loader/ldr_core.c
  * at 298ed5f6ebe5749d0d563409851d89b84bd987e1. */
 static const uint8_t hybrid_tag[32]="MASHINA-HYBRID-CLEAN-0001";
-static const uint32_t reset_sectors[FWSC_PLAN_RESET_COUNT]={0xd6000u,0xd7000u,0xfc000u,0xfd000u};
+/* P5a target tag and reset policy from mashina-fm1-fw v1.1
+ * firmware/loader/ldr_core.c, ldr_layout_transition(). */
+#ifdef ML_MASHINA_TRANSITION
+static const uint8_t target_tag[32]="MASHINA-FM1-LIB96-MPS2-ABI-0001";
+#else
+#define target_tag hybrid_tag
+#endif
 static uint32_t plan_crc32(uint32_t crc,const uint8_t *b,uint32_t n){
     while(n--){
         crc^=*b++;
@@ -408,8 +414,12 @@ fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w
     if(size<4096u||size>FWSC_MAX_BYTES||info->prefix<20u||info->prefix>64u||
        info->logical_size!=size-info->prefix||info->count>FWSC_MAX_MEMBERS||
        info->flash_index>=info->count||app->base!=FWSC_PLAN_FIRST||
-       app->prct_end!=FWSC_PLAN_END||memcmp(app->layout_tag,hybrid_tag,32))
+       app->prct_end!=FWSC_PLAN_END||memcmp(app->layout_tag,target_tag,32))
         return FWSC_PLAN_PROFILE;
+#ifdef ML_MASHINA_TRANSITION
+    /* This first physical cross-family test is specifically for v1.1. */
+    if(memcmp(info->identity,"FM-1_924",9))return FWSC_PLAN_PROFILE;
+#endif
     const fwsc_member *m=&info->members[info->flash_index];
     if(m->size!=FWSC_PLAN_END||!within(m->offset,m->size,info->logical_size))
         return FWSC_PLAN_PROFILE;
@@ -424,7 +434,7 @@ fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w
             if(sector==FWSC_PLAN_FIRST&&!off){
                 uint8_t tag[32];memcpy(tag,w->block+0xe0,32);
                 enc_key(tag,32,(uint16_t)(app->package_key^(0xe0u>>2)));
-                if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
+                if(memcmp(tag,target_tag,32))return FWSC_PLAN_PROFILE;
             }
         }
         if(sector>=FWSC_PLAN_FIRST)p->expected[(sector-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR]=~sum;
@@ -445,6 +455,28 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
     if(read(ctx,FWSC_PLAN_FIRST+0xe0u,tag,32))return FWSC_DEVICE_IO;
     enc_key(tag,32,(uint16_t)(p->key^(0xe0u>>2)));
     if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
+#ifdef ML_MASHINA_TRANSITION
+    /* v1.1's flat-project boot formatter refuses to overwrite suspected
+     * existing FPS1/FPO1 ownership. The official loader invalidates only
+     * A0000/A1000; refuse if other stale ownership would block startup.
+     * Do not invent additional destructive reset ranges in this test.
+     * Mirror conservative torn-magic recognition in project_refs_init.c. */
+    for(uint32_t a=0xa2000u;a<0xc0000u;a+=FWSC_PLAN_SECTOR){
+        if(read(ctx,a,w->block,4))return FWSC_DEVICE_IO;
+        uint32_t magic=le32(w->block);
+        if(magic!=0xffffffffu&&(magic&0x31535046u)==0x31535046u)
+            return FWSC_PLAN_STALE_OWNER;
+    }
+    for(uint32_t a=0xd8000u;a<0xda000u;a+=FWSC_PLAN_SECTOR){
+        if(read(ctx,a,w->block,32))return FWSC_DEVICE_IO;
+        uint32_t magic=le32(w->block),inverse=le32(w->block+4);
+        if((magic!=0xffffffffu&&(magic&0x314f5046u)==0x314f5046u)||
+           (inverse!=0xffffffffu&&(inverse&~0x314f5046u)==~0x314f5046u)||
+           (le32(w->block+8)==0xa0000u&&le32(w->block+12)==0xc0000u&&
+            le32(w->block+16)==27u&&le32(w->block+20)==1u))
+            return FWSC_PLAN_STALE_OWNER;
+    }
+#endif
     uint32_t changed=0,nonblank=0;
     for(uint32_t i=0;i<FWSC_PLAN_COUNT;i++){
         uint32_t sum=0xffffffffu;
@@ -457,7 +489,7 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
     for(unsigned i=0;i<FWSC_PLAN_RESET_COUNT;i++){
         int dirty=0;
         for(uint32_t off=0;off<FWSC_PLAN_SECTOR;off+=sizeof w->block){
-            if(read(ctx,reset_sectors[i]+off,w->block,sizeof w->block))return FWSC_DEVICE_IO;
+            if(read(ctx,fwsc_reset_addr(i)+off,w->block,sizeof w->block))return FWSC_DEVICE_IO;
             for(unsigned j=0;j<sizeof w->block;j++)if(w->block[j]!=0xff)dirty=1;
         }
         if(dirty)nonblank++;
@@ -501,8 +533,14 @@ const char *fwsc_error(fwsc_rc rc){
     case FWSC_DEVICE_GEOMETRY:return "DEVICE GEOMETRY MISMATCH";
     case FWSC_DEVICE_LAYOUT:return "DEVICE BOOT LAYOUT UNSUPPORTED";
     case FWSC_DEVICE_KEY:return "DEVICE KEY MISMATCH OR INVALID";
-    case FWSC_PLAN_PROFILE:return "HYBRID PROFILE MISMATCH";
+    case FWSC_PLAN_PROFILE:
+#ifdef ML_MASHINA_TRANSITION
+        return "HYBRID TO MASHINA MISMATCH";
+#else
+        return "HYBRID PROFILE MISMATCH";
+#endif
     case FWSC_PLAN_NOT_PREPARED:return "PLAN NOT PREPARED";
+    case FWSC_PLAN_STALE_OWNER:return "STALE MASHINA PROJECT MARKER";
     default:return "UNKNOWN READ ERROR";
     }
 }

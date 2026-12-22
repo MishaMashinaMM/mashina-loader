@@ -234,3 +234,36 @@ build/phase4d.elf: build/start.o build/phase4d-probe.o build/phase3-fwsc.o build
 build/phase4d-artifact/mashina-loader-phase4d-hybrid-install-ram.bin: build/phase4d.elf
 	mkdir -p build/phase4d-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# P5a: separate HYBRID -> MASHINA v1.1 layout transition, no boot writes.
+.PHONY: phase5a-test phase5a-ram
+phase5a-test: build/plan-mashina-test build/install-mashina-test
+	python3 tests/test_plan_mashina.py ./build/plan-mashina-test
+	./build/install-mashina-test
+build/plan-mashina-test: tests/test_plan.c phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DML_MASHINA_TRANSITION=1 -Iphase3 tests/test_plan.c phase3/fwsc.c -o $@
+build/install-mashina-test: tests/test_install.c phase4/install.c phase4/install.h phase4/sha256.c phase4/sha256.h phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DML_MASHINA_TRANSITION=1 -Iphase3 -Iphase4 tests/test_install.c phase4/install.c phase4/sha256.c -o $@
+phase5a-ram: build/phase5a-artifact/mashina-loader-phase5a-mashina-install-ram.bin
+	python3 tools/check_elf.py build/phase5a.elf build/phase5a-artifact/mashina-loader-phase5a-mashina-install-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE5A.md build/phase5a-artifact/READ-ME-FIRST.md
+	(cd build/phase5a-artifact && sha256sum mashina-loader-phase5a-mashina-install-ram.bin > SHA256SUMS)
+build/phase5a-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h phase4/install.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_MASHINA_TRANSITION=1 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase5a-fwsc.o: phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DML_MASHINA_TRANSITION=1 -c $< -o $@
+build/phase5a-device.o: phase3/device_read.c phase3/device_read.h phase3/fwsc.h phase4/install.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_MASHINA_TRANSITION=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase5a-install.o: phase4/install.c phase4/install.h phase4/sha256.h phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_MASHINA_TRANSITION=1 -c $< -o $@
+build/phase5a.elf: build/start.o build/phase5a-probe.o build/phase5a-fwsc.o build/phase5a-device.o build/phase5a-install.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase5a.map -o $@ $(filter %.o,$^)
+build/phase5a-artifact/mashina-loader-phase5a-mashina-install-ram.bin: build/phase5a.elf
+	mkdir -p build/phase5a-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

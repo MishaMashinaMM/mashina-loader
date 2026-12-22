@@ -10,7 +10,7 @@
 void *memset(void *,int,size_t);
 int memcmp(const void *,const void *,size_t);
 int ml_install_app(uint32_t a){return !(a&(ML_SECTOR-1))&&a>=FWSC_PLAN_FIRST&&a<FWSC_PLAN_END;}
-int ml_install_reset(uint32_t a){return a==0xd6000u||a==0xd7000u||a==0xfc000u||a==0xfd000u;}
+int ml_install_reset(uint32_t a){return fwsc_reset_sector(a);}
 static int blank(const uint8_t *b,uint32_t n){while(n--)if(*b++!=0xff)return 0;return 1;}
 static int seal_matches(ml_install *s,uint32_t a){
     uint8_t hash[32];ml_sha256(s->staged,ML_SECTOR,hash);
@@ -89,11 +89,17 @@ ml_install_rc ml_install_verify(const ml_install_io *io,ml_install *s){
     }
     return ML_INSTALL_OK;
 }
+#ifndef ML_MASHINA_TRANSITION
 static int original_matches(ml_install *s,uint32_t a){
     uint8_t hash[32];ml_sha256(s->staged,ML_SECTOR,hash);
     return !memcmp(hash,s->original_digest[a/ML_SECTOR],32);
 }
+#endif
 ml_install_rc ml_probe_restore(const ml_install_io *io,ml_install *s){
+#ifdef ML_MASHINA_TRANSITION
+    /* P5a must never expose the HYBRID erase/restore operation. */
+    (void)io;(void)s;return ML_INSTALL_STATE;
+#else
     if(!s->prepared||s->started)return ML_INSTALL_STATE;
     s->started=1;s->at=ML_PROBE_ADDR;s->verified=0;
     /* Re-read sealed original bytes, require nonblank target to exercise
@@ -118,6 +124,7 @@ ml_install_rc ml_probe_restore(const ml_install_io *io,ml_install *s){
         s->verified++;
     }
     s->executed=1;return ML_INSTALL_OK;
+#endif
 }
 const char *ml_install_error(ml_install_rc rc){
     switch(rc){

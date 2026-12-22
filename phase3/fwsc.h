@@ -28,7 +28,7 @@ typedef enum {
     FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER,
     FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC,
     FWSC_DEVICE_IO,FWSC_DEVICE_GEOMETRY,FWSC_DEVICE_LAYOUT,FWSC_DEVICE_KEY,
-    FWSC_PLAN_PROFILE,FWSC_PLAN_NOT_PREPARED
+    FWSC_PLAN_PROFILE,FWSC_PLAN_NOT_PREPARED,FWSC_PLAN_STALE_OWNER
 } fwsc_rc;
 fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,fwsc_info *info);
 /* Strict initial single-bank FM1 profile, not device compatibility. */
@@ -59,7 +59,19 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t capacity,uint16_t
 #define FWSC_PLAN_END 0x93000u
 #define FWSC_PLAN_SECTOR 4096u
 #define FWSC_PLAN_COUNT ((FWSC_PLAN_END-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR)
+/* Separate compile-time write policies. P5a accepts ONLY a HYBRID source
+ * and a normal MASHINA LIB96/MPS2 target. No union of reset addresses. */
+#ifdef ML_MASHINA_TRANSITION
+#define FWSC_PLAN_RESET_COUNT 2u
+static inline uint32_t fwsc_reset_addr(unsigned i){return i==0?0xa0000u:0xa1000u;}
+#else
 #define FWSC_PLAN_RESET_COUNT 4u
+static inline uint32_t fwsc_reset_addr(unsigned i){return i<2?0xd6000u+i*4096u:0xfc000u+(i-2)*4096u;}
+#endif
+static inline int fwsc_reset_sector(uint32_t a){
+    for(unsigned i=0;i<FWSC_PLAN_RESET_COUNT;i++)if(a==fwsc_reset_addr(i))return 1;
+    return 0;
+}
 typedef struct {
     uint32_t expected[FWSC_PLAN_COUNT];
     uint32_t changed,matching,reset_nonblank;
