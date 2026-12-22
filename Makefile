@@ -340,3 +340,36 @@ build/phase6b-release.o: phase6/sum1_release.c phase6/sum1_release.h phase4/sha2
 build/release-hash-test: tests/test_release_hash.c phase6/sum1_release.c phase6/sum1_release.h phase4/sha256.c phase4/sha256.h
 	mkdir -p build
 	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase4 -Iphase6 tests/test_release_hash.c phase6/sum1_release.c phase4/sha256.c -o $@
+
+# Standard package-metadata driven FM-1 installer: no firmware-specific profile.
+.PHONY: phase7a-test phase7a-ram
+phase7a-test: build/standard-test
+	python3 tests/test_standard.py ./build/standard-test
+build/standard-test: tests/test_standard.c phase7/standard.c phase7/standard.h phase3/fwsc.c phase3/fwsc.h phase4/install.c phase4/install.h phase4/sha256.c phase4/sha256.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DML_STANDARD_INSTALL=1 -Iphase3 -Iphase4 -Iphase7 tests/test_standard.c phase7/standard.c phase3/fwsc.c phase4/install.c phase4/sha256.c -o $@
+phase7a-ram: build/phase7a-artifact/mashina-loader-standard-ram.bin
+	python3 tools/check_elf.py build/phase7a.elf build/phase7a-artifact/mashina-loader-standard-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_STANDARD.md build/phase7a-artifact/READ-ME-FIRST.md
+	(cd build/phase7a-artifact && sha256sum mashina-loader-standard-ram.bin > SHA256SUMS)
+STD_FLAGS := -DML_STANDARD_INSTALL=1 -Iphase3 -Iphase4 -Iphase7
+build/phase7a-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h phase4/install.h phase7/standard.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase7a-fwsc.o: phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -c $< -o $@
+build/phase7a-device.o: phase3/device_read.c phase3/device_read.h phase3/fwsc.h phase4/install.h phase7/standard.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase7a-install.o: phase4/install.c phase4/install.h phase4/sha256.h phase3/fwsc.h phase7/standard.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -c $< -o $@
+build/phase7a-standard.o: phase7/standard.c phase7/standard.h phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -c $< -o $@
+build/phase7a.elf: build/start.o build/phase7a-probe.o build/phase7a-fwsc.o build/phase7a-device.o build/phase7a-install.o build/phase7a-standard.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase7a.map -o $@ $(filter %.o,$^)
+build/phase7a-artifact/mashina-loader-standard-ram.bin: build/phase7a.elf
+	mkdir -p build/phase7a-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

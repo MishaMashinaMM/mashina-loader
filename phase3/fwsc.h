@@ -11,7 +11,7 @@
 #define FWSC_PREFIX_CACHE (65u*48u)
 typedef int (*fwsc_read_at)(void *,uint32_t,uint8_t *,uint32_t);
 typedef struct {
-    uint32_t offset,size;
+    uint32_t offset,size,target; /* UFW resource destination (type 101, word 0x14) */
     uint16_t type,crc,raw_crc;
     char name[17];
 } fwsc_member;
@@ -28,7 +28,8 @@ typedef enum {
     FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER,
     FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC,
     FWSC_DEVICE_IO,FWSC_DEVICE_GEOMETRY,FWSC_DEVICE_LAYOUT,FWSC_DEVICE_KEY,
-    FWSC_PLAN_PROFILE,FWSC_PLAN_NOT_PREPARED,FWSC_PLAN_STALE_OWNER
+    FWSC_PLAN_PROFILE,FWSC_PLAN_NOT_PREPARED,FWSC_PLAN_STALE_OWNER,
+    FWSC_STANDARD_MEMBER,FWSC_STANDARD_RESOURCE,FWSC_STANDARD_RESOURCE_CRC
 } fwsc_rc;
 fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,fwsc_info *info);
 /* Strict initial single-bank FM1 profile, not device compatibility. */
@@ -37,6 +38,8 @@ typedef struct {
     uint16_t package_key;
     uint8_t file_count,region_count,area_crc_match;
     char layout_tag[33];
+    /* Validated region descriptors; standard installer uses them to bound resources. */
+    struct {uint32_t offset,size;char name[17];} regions[8];
 } fwsc_app_info;
 /* Must follow successful fwsc_inspect with the SAME unchanged source/work/info.
  * Reads the FAT/package only, never the device flash; key is a package hint. */
@@ -104,5 +107,9 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *work,
  * sector and check its raw CRC32 against the initial package scan. */
 fwsc_rc fwsc_plan_sector(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
                          const fwsc_info *info,const fwsc_plan *plan,uint32_t addr,uint8_t *out);
+/* Access raw bytes of a previously validated package member, with the
+ * original prefix-cache/work/info and the same source. */
+fwsc_rc fwsc_read_member(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
+                          const fwsc_info *info,uint32_t member,uint32_t offset,uint8_t *out,uint32_t n);
 const char *fwsc_error(fwsc_rc rc);
 #endif

@@ -27,6 +27,9 @@ static uint32_t capacity;
 #include "install.h"
 static uint32_t write_jedec;
 static int armed;
+#ifdef ML_STANDARD_INSTALL
+static uint8_t write_mask[ML_STD_MASK_BYTES];
+#endif
 #endif
 static void sync(void){__asm__ volatile("csync" ::: "memory");}
 static int poll(volatile uint32_t *reg,uint32_t mask,int set){
@@ -127,9 +130,22 @@ int ml_device_check_write_ready(void){
 #endif
 #ifdef ML_DEVICE_WRITE
 int ml_device_arm(void){
-    armed=0;if(ml_device_check_write_ready())return -1;
+    armed=0;
+#ifdef ML_STANDARD_INSTALL
+    return -1; /* never permit arming the standard writer without a sealed mask */
+#else
+    if(ml_device_check_write_ready())return -1;
+    armed=1;return 0;
+#endif
+}
+#ifdef ML_STANDARD_INSTALL
+int ml_device_arm_standard(const uint8_t *mask){
+    armed=0;
+    if(!mask||!ml_standard_mask_valid(mask)||ml_device_check_write_ready())return -1;
+    for(unsigned i=0;i<sizeof write_mask;i++)write_mask[i]=mask[i];
     armed=1;return 0;
 }
+#endif
 void ml_device_disarm(void){armed=0;}
 static int write_enable(void){
     if(!armed||ml_device_check_write_ready())return -1;
@@ -152,7 +168,9 @@ static int write_complete(void){
 }
 int ml_device_erase(void *ctx,uint32_t a){
     (void)ctx;
-#ifdef ML_DEVICE_ONE_SECTOR
+#if defined(ML_STANDARD_INSTALL)
+    if(!ml_standard_mask_has(write_mask,a))return -1;
+#elif defined(ML_DEVICE_ONE_SECTOR)
     if(a!=ML_PROBE_ADDR)return -1;
 #else
     if(!ml_install_app(a)&&!ml_install_reset(a))return -1;
@@ -163,7 +181,9 @@ int ml_device_erase(void *ctx,uint32_t a){
 }
 int ml_device_program(void *ctx,uint32_t a,const uint8_t *page){
     (void)ctx;
-#ifdef ML_DEVICE_ONE_SECTOR
+#if defined(ML_STANDARD_INSTALL)
+    if((a&(ML_PAGE-1))||!page||!ml_standard_mask_has(write_mask,a&~(ML_SECTOR-1)))return -1;
+#elif defined(ML_DEVICE_ONE_SECTOR)
     if((a&(ML_PAGE-1))||(a&~(ML_SECTOR-1))!=ML_PROBE_ADDR||!page)return -1;
 #else
     if((a&(ML_PAGE-1))||!ml_install_app(a&~(ML_SECTOR-1))||!page)return -1;

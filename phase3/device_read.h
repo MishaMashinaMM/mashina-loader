@@ -15,6 +15,9 @@ int ml_device_check_write_ready(void);
 /* Experimental, separately-linked write gate. No unprotect/status writes.
  * Only the known 0x856014 chip and explicit HYBRID ranges are supported. */
 int ml_device_arm(void);
+#ifdef ML_STANDARD_INSTALL
+int ml_device_arm_standard(const uint8_t *mask);
+#endif
 void ml_device_disarm(void);
 int ml_device_erase(void *ctx,uint32_t addr);
 int ml_device_program(void *ctx,uint32_t addr,const uint8_t *page);

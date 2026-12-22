@@ -1,4 +1,4 @@
-name: Phase 1 - RAM-only USB loader
+name: MASHINA LOADER - standard installer
 on:
   push:
   pull_request:
@@ -24,160 +24,17 @@ jobs:
           TC=$(dirname "$(dirname "$CLANG")")
           test -x "$TC/bin/ld.lld" && test -x "$TC/bin/llvm-objcopy"
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
-      - name: Build FM1 RAM probe and exact-match fixture
+      - name: Portable package, geometry, recovery and historical regression tests
+        run: make phase3-test phase4-test phase4b-test phase5a-test phase5b-test phase6b-test phase7a-test
+      - name: Build standard metadata-driven FM1 RAM installer
         run: |
           set -o pipefail
-          make cross 2>&1 | tee build-log.txt
-          cp build-log.txt build/artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/artifact -type f -iname '*.fwsc')"
+          make phase7a-ram 2>&1 | tee standard-build-log.txt
+          cp standard-build-log.txt build/phase7a-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase7a-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase7a-artifact -type f -iname '*.fwsc')"
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-loader-phase1-RAM-ONLY
-          path: build/artifact/
-          if-no-files-found: error
-      - name: Build Phase 2 RAM-only bootstrap test and exact fixture
-        run: |
-          set -o pipefail
-          make phase2-ram 2>&1 | tee phase2-build-log.txt
-          cp phase2-build-log.txt build/phase2-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase2-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase2-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase2-RAM-ONLY
-          path: build/phase2-artifact/
-          if-no-files-found: error
-      - name: Test read-only FWSC inspection on host
-        run: make phase3-test
-      - name: Build Phase 3 read-only RAM package inspector
-        run: |
-          set -o pipefail
-          make phase3-ram 2>&1 | tee phase3-build-log.txt
-          cp phase3-build-log.txt build/phase3-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase3-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase3-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase3-RAM-ONLY
-          path: build/phase3-artifact/
-          if-no-files-found: error
-      - name: Build Phase 3b read-only application inspector
-        run: |
-          set -o pipefail
-          make phase3b-ram 2>&1 | tee phase3b-build-log.txt
-          cp phase3b-build-log.txt build/phase3b-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase3b-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase3b-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase3b-RAM-ONLY
-          path: build/phase3b-artifact/
-          if-no-files-found: error
-      - name: Build Phase 3c read-only physical device comparison
-        run: |
-          set -o pipefail
-          make phase3c-ram 2>&1 | tee phase3c-build-log.txt
-          cp phase3c-build-log.txt build/phase3c-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase3c-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase3c-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase3c-RAM-ONLY
-          path: build/phase3c-artifact/
-          if-no-files-found: error
-      - name: Test read-only installation plan
-        run: make phase4-test
-      - name: Build Phase 4a read-only installation plan
-        run: |
-          set -o pipefail
-          make phase4a-ram 2>&1 | tee phase4a-build-log.txt
-          cp phase4a-build-log.txt build/phase4a-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase4a-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase4a-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase4a-RAM-ONLY
-          path: build/phase4a-artifact/
-          if-no-files-found: error
-      - name: Test controlled installation on simulated NOR
-        run: make phase4b-test
-      - name: Cross-link writer for compile and RAM bounds check only (do not distribute)
-        run: make phase4b-writer-check
-      - name: Build Phase 4b read-only backup preflight
-        run: |
-          set -o pipefail
-          make phase4b-ram 2>&1 | tee phase4b-build-log.txt
-          cp phase4b-build-log.txt build/phase4b-preflight-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase4b-preflight-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase4b-preflight-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase4b-PREFLIGHT-ONLY
-          path: build/phase4b-preflight-artifact/
-          if-no-files-found: error
-      - name: Build Phase 4c constrained single-sector erase and restore test
-        run: |
-          set -o pipefail
-          make phase4c-ram 2>&1 | tee phase4c-build-log.txt
-          cp phase4c-build-log.txt build/phase4c-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase4c-artifact/SOURCE-COMMIT.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase4c-ONE-SECTOR-TEST
-          path: build/phase4c-artifact/
-          if-no-files-found: error
-      - name: Build Phase 4d experimental HYBRID-only full app installer
-        run: |
-          set -o pipefail
-          make phase4d-ram 2>&1 | tee phase4d-build-log.txt
-          cp phase4d-build-log.txt build/phase4d-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase4d-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase4d-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase4d-HYBRID-EXPERIMENTAL-WRITES
-          path: build/phase4d-artifact/
-          if-no-files-found: error
-      - name: Test exact HYBRID to MASHINA transition and simulated NOR
-        run: make phase5a-test
-      - name: Build experimental HYBRID to MASHINA installer
-        run: |
-          set -o pipefail
-          make phase5a-ram 2>&1 | tee phase5a-build-log.txt
-          cp phase5a-build-log.txt build/phase5a-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase5a-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase5a-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase5a-HYBRID-TO-MASHINA-EXPERIMENTAL
-          path: build/phase5a-artifact/
-          if-no-files-found: error
-      - name: Test full MASHINA flat-project clean pool transition
-        run: make phase5b-test
-      - name: Build experimental HYBRID to MASHINA clean-pool installer
-        run: |
-          set -o pipefail
-          make phase5b-ram 2>&1 | tee phase5b-build-log.txt
-          cp phase5b-build-log.txt build/phase5b-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase5b-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase5b-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase5b-MASHINA-CLEAN-POOL-EXPERIMENTAL
-          path: build/phase5b-artifact/
-          if-no-files-found: error
-      - name: Test MASHINA to SUM1 plan, NOR writer and streamed release checksum
-        run: make phase6b-test
-      - name: Build experimental MASHINA to SUM1 installer
-        run: |
-          set -o pipefail
-          make phase6b-ram 2>&1 | tee phase6b-build-log.txt
-          cp phase6b-build-log.txt build/phase6b-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase6b-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase6b-artifact -type f -iname '*.fwsc')"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mashina-loader-phase6b-MASHINA-TO-SUM1-EXPERIMENTAL
-          path: build/phase6b-artifact/
+          name: mashina-loader-standard-FWSC-EXPERIMENTAL
+          path: build/phase7a-artifact/
           if-no-files-found: error

@@ -19,6 +19,9 @@ extern uint32_t ml_usb_stage2(void);
 #include "device_read.h"
 #ifdef PHASE4_INSTALL
 #include "install.h"
+#if defined(ML_STANDARD_INSTALL) && (!defined(PHASE4_FULL_TEST) || defined(PHASE4_ONE_SECTOR) || defined(ML_MASHINA_TRANSITION) || defined(ML_SUM1_TRANSITION))
+#error "Standard installer requires independent full-install harness"
+#endif
 #ifdef ML_SUM1_TRANSITION
 #include "sum1_release.h"
 #if !defined(PHASE4_FULL_TEST) || defined(PHASE4_ONE_SECTOR)
@@ -107,7 +110,11 @@ static fwsc_app_info inspect_app;
 static ml_device_hw inspect_hw;
 static fwsc_device_info inspect_device;
 #ifdef PHASE4_PLAN
+#ifdef ML_STANDARD_INSTALL
+static ml_standard_plan inspect_plan;
+#else
 static fwsc_plan inspect_plan;
+#endif
 #ifdef PHASE4_INSTALL
 static ml_install install_state;
 #endif
@@ -153,8 +160,13 @@ __attribute__((noreturn)) static void inspect_success(void){
 #elif defined(PHASE4_INSTALL)
     textline(66,"INSTALL OK",0x07e0,2);
     char line[40];
+#ifdef ML_STANDARD_INSTALL
+    decimal_line(line,"PACKAGE WRITTEN: ",install_state.app_written);textline(92,line,0xffff,1);
+    textline(104,"NO EXTRA ERASES",0xffff,1);
+#else
     decimal_line(line,"APP WRITTEN: ",install_state.app_written);textline(92,line,0xffff,1);
     decimal_line(line,"RESET ERASED: ",install_state.reset_written);textline(104,line,0xffff,1);
+#endif
     decimal_line(line,"VERIFIED SECTORS: ",install_state.verified);textline(116,line,0xffff,1);
     textline(140,"BOOT AND RESERVE UNCHANGED",0x07e0,1);
     textline(152,"FULL BYTE READBACK OK",0x07e0,1);
@@ -241,7 +253,11 @@ static int confirm_hold(unsigned hold_ticks){
 typedef struct {sqfat_file_t *package,*before;} install_context;
 static int install_source(void *ctx,uint32_t addr,uint8_t *out){
     install_context *c=ctx;
+#ifdef ML_STANDARD_INSTALL
+    return ml_standard_sector(inspect_read_at,c->package,c->package->size,&inspect_work,&inspect_info,&inspect_plan,addr,out)!=FWSC_OK;
+#else
     return fwsc_plan_sector(inspect_read_at,c->package,c->package->size,&inspect_work,&inspect_info,&inspect_plan,addr,out)!=FWSC_OK;
+#endif
 }
 static int install_backup(void *ctx,uint32_t addr,uint8_t *out,uint32_t n){
     install_context *c=ctx;return inspect_read_at(c->before,addr,out,n);
@@ -284,7 +300,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#if defined(ML_SUM1_TRANSITION)
+#if defined(ML_STANDARD_INSTALL)
+    textline(8,"MASHINA LOADER P7A",0xfd20,2);
+#elif defined(ML_SUM1_TRANSITION)
     textline(8,"MASHINA LOADER P6B",0xfd20,2);
 #elif defined(ML_MASHINA_CLEAN_POOL)
     textline(8,"MASHINA LOADER P5B",0xfd20,2);
@@ -308,7 +326,9 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#if defined(ML_SUM1_TRANSITION)
+#if defined(ML_STANDARD_INSTALL)
+    textline(32,"STANDARD FWSC - EXPERIMENTAL",0xfd20,1);
+#elif defined(ML_SUM1_TRANSITION)
     textline(32,"EXPERIMENTAL - MASHINA TO SUM1",0xfd20,1);
 #elif defined(ML_MASHINA_TRANSITION)
     textline(32,"EXPERIMENTAL - HYBRID TO MASHINA",0xfd20,1);
@@ -380,7 +400,11 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
 #ifdef PHASE4_PLAN
     probe_status("PREPARING SECTOR PLAN");
+#ifdef ML_STANDARD_INSTALL
+    rc=ml_standard_prepare(inspect_read_at,&file,size,&inspect_work,&inspect_info,&inspect_app,&inspect_plan);
+#else
     rc=fwsc_prepare_plan(inspect_read_at,&file,size,&inspect_work,&inspect_info,&inspect_app,&inspect_plan);
+#endif
     if(rc!=FWSC_OK)result("PLAN REJECTED",fwsc_error(rc),0);
 #endif
     if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
@@ -394,7 +418,11 @@ __attribute__((noreturn)) void probe_main(void){
     rc=fwsc_check_device(ml_device_read,0,inspect_hw.capacity,inspect_hw.efuse_key,&inspect_app,
                          inspect_info.members[inspect_info.flash_index].size,&inspect_device);
     if(rc!=FWSC_OK){ml_device_close();result("DEVICE REJECTED",fwsc_error(rc),0);}
+#ifdef ML_STANDARD_INSTALL
+    rc=ml_standard_compare(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
+#else
     rc=fwsc_compare_plan(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
+#endif
     if(rc!=FWSC_OK){ml_device_close();result("PLAN REJECTED",fwsc_error(rc),0);}
     install_context ictx={&file,&before};
 #ifdef PHASE4_PREFLIGHT_ONLY
@@ -403,7 +431,11 @@ __attribute__((noreturn)) void probe_main(void){
     ml_install_io io={&ictx,install_source,install_backup,ml_device_read,ml_device_erase,ml_device_program,install_progress};
 #endif
     probe_status("CHECKING FULL BACKUP");
+#ifdef ML_STANDARD_INSTALL
+    ml_install_rc ir=ml_install_prepare_standard(&io,&install_state,&inspect_plan);
+#else
     ml_install_rc ir=ml_install_prepare(&io,&install_state);
+#endif
     if(ir!=ML_INSTALL_OK){ml_device_close();result("PREFLIGHT FAILED",ml_install_error(ir),0);}
 #ifdef ML_SUM1_TRANSITION
     probe_status("RECHECKING SUM1 RELEASE HASH");
@@ -429,6 +461,15 @@ __attribute__((noreturn)) void probe_main(void){
     textline(120,"ONLY THIS RESET SECTOR",0xfd20,1);
 #else
     char line[40];
+#ifdef ML_STANDARD_INSTALL
+    char id[33];memcpy(id,inspect_info.identity,sizeof id);
+    for(unsigned i=0;i<32&&id[i];i++)if(id[i]=='_')id[i]=' ';
+    textline(90,id,0xffff,1);
+    decimal_line(line,"PACKAGE TO WRITE: ",install_state.changed);textline(102,line,0xffff,1);
+    decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(114,line,0xffff,1);
+    textline(126,"PACKAGE MAY OVERWRITE DATA",0xfd20,1);
+    textline(135,"OLD DATA MAY BE INCOMPATIBLE",0xfd20,1);
+#else
     decimal_line(line,"APP TO WRITE: ",install_state.changed);textline(90,line,0xffff,1);
     decimal_line(line,"RESET TO ERASE: ",install_state.reset_nonblank);textline(102,line,0xffff,1);
 #if defined(ML_SUM1_TRANSITION)
@@ -438,12 +479,19 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(120,"CLEAN INSTALL - LOSES DATA",0xfd20,1);
 #endif
-#endif
-    textline(136,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
-    textline(152,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
+#endif /* standard */
+#endif /* one sector */
+    textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
+    textline(158,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
     textline(170,"DO NOT REMOVE USB AFTER START",0xfd20,1);
     if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
-    if(ml_device_arm()){ml_device_close();result("PREFLIGHT FAILED","FLASH NOT WRITE READY",0);}
+#ifdef ML_STANDARD_INSTALL
+    if(ml_device_arm_standard(install_state.allowed)){
+#else
+    if(ml_device_arm()){
+#endif
+        ml_device_close();result("PREFLIGHT FAILED","FLASH NOT WRITE READY",0);
+    }
     lcd_fill(0,64,240,176,0);lcd_sync();
     #ifdef PHASE4_ONE_SECTOR
     textline(66,"TESTING SECTOR",0xfd20,2);

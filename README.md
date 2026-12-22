@@ -2,7 +2,20 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c physical one-sector erase/restore and normal boot passed; Phase 4d full HYBRID-to-HYBRID USB installation passed on stock bootloader; generic cross-family support is next (independent recovery unverified).** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 7a — one standard, package-driven installer.** Successful on-device tests: RAM USB execution, stock-bootloader HYBRID reinstallation, HYBRID → MASHINA installation, and MASHINA project save/load after reboot. SUM-1 passed the read-only device check; its dedicated write test is discontinued. The new common engine has passed host simulation but is not yet physically validated. Permanent cold-boot USB access is a separate milestone.
+
+## Standard installer
+
+The common installer derives its sector plan from the validated FM1 package, not a list of firmware names, release numbers, source firmware tags or storage ABIs:
+
+- Write `flash.bin` bytes from 0x4000 to the declared aligned application-image end.
+- Accept explicitly addressed, sector-aligned type-101 resources only when fully contained in validated package data-region descriptors, without overlap or protected-region access. Never execute the embedded OTA program. Reject unknown or unsupported members.
+- Check model (FM-1 / MiniFM alias), physical geometry, package and device key, outer directory, application file CRCs, written member CRCs and sector integrity. No valid *current* application is required.
+- Preserve all sectors outside the package's allowed ranges; no inferred format, migration or extra reset. This mirrors standard desktop flashing rather than promising that arbitrary old project/sample data will work in the new firmware.
+- Protect the boot head and final per-unit reserve, require exact full-chip backup preflight and a separate physical write confirmation, read back all 256 sectors.
+
+The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. It still uses `LOADER/TEST.FWS` and `LOADER/BEFORE.BIN` during development. A real .fwsc file browser, on-stick backup creation, persistent USB bootstrap and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
+
 
 ## Roadmap
 
@@ -14,7 +27,7 @@ A standalone firmware-selection and recovery system for M-VAVE FM1. The target i
 | 4 | Verified application-only installer | Hardware flash safety, full per-device backup, first controlled installation and recovery |
 | 5 | Menu, third-party compatibility matrix, optional backup/restore | Physical testing firmware switches and interrupted writes |
 
-No modification to any existing MASHINA firmware is required for the final bootloader design. Support for non-MASHINA firmware is a goal, not a blanket guarantee: only tested compatible packages may be installed. The original FM1 factory bootloader cannot by itself provide a USB-stick boot menu; a separate resident bootloader is required for firmware-independent access.
+No modification to any existing MASHINA firmware is required for the final bootloader design. Support is determined by validated package layout and hardware, not by a per-firmware allowlist; physical validation of the common engine is pending. The original FM1 factory bootloader cannot by itself provide a USB-stick boot menu; a separate resident bootloader is required for firmware-independent access.
 
 ## Hardware test result
 
@@ -57,11 +70,17 @@ P3c hardware confirmed package FM-1_924 (MASHINA v1.1), package/device key 980F,
 
 P5a safely refused the physical HYBRID-to-MASHINA transition: foreign sample bytes can match the conservative torn-FPS1 predicate of v1.1's first-boot formatter. P5b explicitly authorizes a clean reset of the destination's complete 32-sector project pool (0xA0000–0xBFFFF) and both ownership-witness sectors (0xD8000/0xD9000), derived from `mashina-fm1-fw` v1.1 `firmware/src/flat_project_store.c` and `project_refs_init.c`. This is a deliberate extension beyond the upstream two-marker updater, restricted to exact HYBRID → FM-1_924, not a general updater or a same-family update. Only dirty sectors are erased; the full intended flash is sealed and read back, all other non-app sectors remain unchanged until the new app performs its native first-boot initialization. Physical P5b result (2026-12-22): owner reported expected installation/verification and successful MASHINA v1.1 boot after restart on the stock bootloader. Owner subsequently confirmed saving and loading projects after power cycle: writable destination storage initialization passed. Exact final sector counts have not been separately reported. This establishes the first cross-family USB application flash and boot, not persistent loader startup, recovery after interruption, or general package compatibility. [Test instructions](docs/TESTING_PHASE5B.md).
 
-## Phase 6 — first outside-ecosystem firmware (experimental)
+## Phase 6 — outside-ecosystem firmware inspection (historical)
+
+**Dedicated SUM-1 write testing was discontinued at the owner's request.** The P6b code and instructions are retained for reproducibility, not for continued hardware testing.
 
 P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980F, JEDEC 856014 and one MiB stock boot layout. P6b restricts the first write test to MASHINA LIB96/MPS2 → exact official SUM-1 v0.8.11 package (SHA-256 check, twice before physical authorization). The audited SUM-1 source at [17ffc4b](https://github.com/grownseed/sum-1/tree/17ffc4bdc221f33b8ce4a71a9e9c134265150f45) and pinned Felucca BSP [1469240](https://github.com/hugelton/felucca-bsp/tree/1469240242ff4bd7a5d8b0fe4ea910cb3c894daa) confirm the same app range 0x4000–0x92FFF and no MASHINA layout tag. Only SUM-1's documented scenes/preferences sectors FC000, FD000 and FE000 can be cleared; other non-app sectors remain unchanged by the installer. This is an explicitly clean application install, not a universal installer or the native updater's OTA staging flow. Independent recovery is still unverified. [Phase 6b test instructions](docs/TESTING_PHASE6B.md).
 
 ## Build and test
+
+- `make phase7a-test`: standard package planner and full-chip NOR simulation across variable layouts; no named firmware profiles.
+- `make phase7a-ram`: experimental standard RAM installer, artifact `mashina-loader-standard-FWSC-EXPERIMENTAL`. [Scope and safety](docs/TESTING_STANDARD.md).
+- The CI workflow builds the standard RAM installer only; earlier build targets remain for reproducing historical tests.
 
 - `make phase6b-test`: SUM-1 plan, exact write set and streaming release-checksum tests.
 - `make phase6b-ram`: experimental MASHINA → official SUM-1 v0.8.11 RAM installer.
@@ -86,7 +105,7 @@ P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980
 - `make phase3b-ram TOOLCHAIN=/path/to/pi32v2-llvm`: read-only deep application inspector, artifact `mashina-loader-phase3b-RAM-ONLY`.
 - `make phase3-ram TOOLCHAIN=/path/to/pi32v2-llvm`: RAM-only package inspection, artifact `mashina-loader-phase3-RAM-ONLY`.
 - `make phase2-ram TOOLCHAIN=/path/to/pi32v2-llvm`: Phase 2 RAM-only bootstrap test plus exact 32 KiB fixture; artifact `mashina-loader-phase2-RAM-ONLY`.
-- [Actions](https://github.com/MishaMashinaMM/mashina-loader/actions): when the Phase 1 job passes, its `mashina-loader-phase1-RAM-ONLY` artifact contains the probe, fixture, build log, source commit and testing instructions. Download both binaries from the **same artifact**.
+- [Actions](https://github.com/MishaMashinaMM/mashina-loader/actions): the current standard installer workflow publishes the RAM binary, build log, source commit and scope/safety instructions. Earlier probe/fixture artifacts are historical and must be matched within their original run.
 
 See [Phase 1 testing](docs/TESTING.md), [architecture and safety gates](docs/ARCHITECTURE.md) and [source provenance](docs/PROVENANCE.md). Never use a conventional firmware installer for the RAM probe.
 

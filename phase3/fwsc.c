@@ -53,9 +53,21 @@ fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,fwsc
     memset(out,0,sizeof *out);
     if(size<4096||size>FWSC_MAX_BYTES)return FWSC_SIZE;
     if(read(ctx,0,w->prefix,FWSC_PREFIX_CACHE))return FWSC_IO;
+#ifdef ML_STANDARD_INSTALL
+    /* Header size gives the exact marker count, even when the first raw
+     * byte after the prefix happens to equal 0x7D. No heuristic lookahead. */
+    uint8_t first_head[64];memcpy(first_head,w->prefix,47);
+    memcpy(first_head+47,w->prefix+48,17);enc(first_head,64);
+    if(crc16(0,first_head+2,62)!=le16(first_head))return FWSC_HEADER;
+    uint32_t logical_size=le32(first_head+4);
+    if(logical_size>size)return FWSC_SIZE;
+    uint32_t prefix=size-logical_size;
+    if(prefix<20||prefix>64||prefix*48u>size)return FWSC_PREFIX;
+#else
     uint32_t prefix=20;
     while(prefix<64&&w->prefix[prefix*48u+47]==0x7d)prefix++;
     if(prefix==64&&w->prefix[prefix*48u+47]==0x7d)return FWSC_PREFIX;
+#endif
     unsigned idlen=0;int ended=0;
     for(unsigned i=0;i<prefix;i++){
         uint8_t mark=w->prefix[i*48u+47u];
@@ -66,8 +78,13 @@ fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,fwsc
         out->identity[idlen++]=(char)ch;
     }
     if(!ended||!idlen)return FWSC_PREFIX;
+    unsigned model_len=5;
+#ifdef ML_STANDARD_INSTALL
+    if(idlen>7&&!memcmp(out->identity,"MiniFM_",7))model_len=7;
+    else
+#endif
     if(idlen<6||memcmp(out->identity,"FM-1_",5))return FWSC_MODEL;
-    for(unsigned i=5;i<idlen;i++)if(out->identity[i]<'0'||out->identity[i]>'9')return FWSC_MODEL;
+    for(unsigned i=model_len;i<idlen;i++)if(out->identity[i]<'0'||out->identity[i]>'9')return FWSC_MODEL;
     out->prefix=prefix;out->logical_size=size-prefix;
     image v={read,ctx,w,prefix,size};
     uint8_t head[64],record[80];
@@ -86,7 +103,7 @@ fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,fwsc
         enc(record,80);
         fwsc_member *m=&out->members[i];
         m->type=le16(record);m->crc=le16(record+4);
-        m->offset=le32(record+8);m->size=le32(record+12);
+        m->offset=le32(record+8);m->size=le32(record+12);m->target=le32(record+0x14);
         if(!m->size||m->offset<64u+80u*count||m->offset>out->logical_size||
            m->size>out->logical_size-m->offset)return FWSC_MEMBER;
         for(unsigned j=0;j<16&&record[64+j];j++){
@@ -179,6 +196,16 @@ static int flash_read(image *v,const fwsc_member *m,uint32_t at,uint8_t *dst,uin
     return !within(at,n,m->size)||logical(v,m->offset+at,dst,n);
 }
 /* Caller reads aligned blocks or aligned-start final partial block. */
+fwsc_rc fwsc_read_member(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
+                          const fwsc_info *info,uint32_t member,uint32_t offset,uint8_t *out,uint32_t n){
+    if(size<4096u||size>FWSC_MAX_BYTES||info->prefix<20u||info->prefix>64u||
+       info->logical_size!=size-info->prefix||info->count>FWSC_MAX_MEMBERS||member>=info->count)
+        return FWSC_MEMBER;
+    const fwsc_member *m=&info->members[member];
+    if(!within(m->offset,m->size,info->logical_size)||!within(offset,n,m->size))return FWSC_MEMBER;
+    image v={read,ctx,w,info->prefix,size};
+    return logical(&v,m->offset+offset,out,n)?FWSC_IO:FWSC_OK;
+}
 static int plain_read(image *v,const fwsc_member *m,uint16_t key,uint32_t off,uint8_t *dst,uint32_t n){
     if((off&31)||m->size<FM_BOOT_END||
        !within(off,n,m->size-FM_BOOT_END)||flash_read(v,m,FM_BOOT_END+off,dst,n))return -1;
@@ -278,13 +305,24 @@ fwsc_rc fwsc_inspect_app(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
         }else return FWSC_APP_LAYOUT;
         if(r.index){end_seen=1;break;}
     }
+#ifdef ML_STANDARD_INSTALL
+    /* FM-1 016, for example, declares SEQ64 instead of USR. No firmware
+     * family or region naming convention beyond the protected PRCT range. */
+    (void)vm;(void)btif;(void)usr;
+    if(!end_seen||app_idx>=nf||cfg_idx>=nf||prct<0)return FWSC_APP_LAYOUT;
+#else
     if(!end_seen||app_idx>=nf||cfg_idx>=nf||prct<0||vm<0||btif<0||usr<0)return FWSC_APP_LAYOUT;
+#endif
     uint32_t directory_end=(children+1u)*32u;
     for(unsigned i=0;i<nf;i++)if(files[i].offset<directory_end)return FWSC_APP_LAYOUT;
     uint32_t pc=area.offset-XIP_BASE,ap=files[app_idx].offset;
     if(pc<ap||pc-ap>=files[app_idx].size)return FWSC_APP_LAYOUT;
     out->app_size=files[app_idx].size;out->cfg_size=files[cfg_idx].size;
     out->file_count=(uint8_t)nf;out->region_count=(uint8_t)nr;out->prct_end=regions[prct].size;
+    for(unsigned i=0;i<nr;i++){
+        out->regions[i].offset=regions[i].offset;out->regions[i].size=regions[i].size;
+        memcpy(out->regions[i].name,regions[i].name,sizeof out->regions[i].name);
+    }
     // Optional informational MASHINA layout tag in padding (not authentication).
     if(directory_end<=0xe0&&area.size>=0x100){
         int free_tag=1;for(unsigned i=0;i<nf;i++)if(files[i].offset<0x100&&files[i].offset+files[i].size>0xe0)free_tag=0;
@@ -372,6 +410,7 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efus
         sum=crc16(sum,b,n);p+=n;
     }
     if(sum!=isd.crc)return FWSC_DEVICE_KEY;
+#ifndef ML_STANDARD_INSTALL
     // Independently corroborate the effective key against the CURRENT app's
     // first two encrypted records. This is not a full current-app CRC pass.
     if(read(ctx,dir.offset,b,64))return FWSC_DEVICE_IO;
@@ -384,6 +423,10 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efus
        area.offset<XIP_BASE||area.offset-XIP_BASE<app.offset||
        area.offset-XIP_BASE-app.offset>=app.size)
         return FWSC_DEVICE_LAYOUT;
+#endif
+    /* Standard install must also work with an empty or corrupt application.
+     * The immutable boot/key record and incoming decrypted file CRCs were
+     * already checked independently. JEDEC/geometry gate remains in driver. */
     out->app_base=dir.offset;
     return FWSC_OK;
 }
@@ -559,6 +602,9 @@ const char *fwsc_error(fwsc_rc rc){
 #endif
     case FWSC_PLAN_NOT_PREPARED:return "PLAN NOT PREPARED";
     case FWSC_PLAN_STALE_OWNER:return "STALE MASHINA PROJECT MARKER";
+    case FWSC_STANDARD_MEMBER:return "UNSUPPORTED PACKAGE MEMBER";
+    case FWSC_STANDARD_RESOURCE:return "RESOURCE ADDRESS UNSUPPORTED";
+    case FWSC_STANDARD_RESOURCE_CRC:return "RESOURCE CRC FAILED";
     default:return "UNKNOWN READ ERROR";
     }
 }

@@ -1,0 +1,21 @@
+# Standard FM1 installer (Phase 7a) — experimental RAM build
+
+This replaces the workflow of creating a firmware-specific experimental installer for each destination firmware. It is not a released standalone USB bootloader. The SUM-1-specific P6b hardware test is discontinued.
+
+## Scope
+
+- Old 1 MiB NOR (JEDEC 856014), FM-1 / MiniFM package identity, matching physical key, supported single-bank application structure. App extent is determined by validated `flash.bin` and PRCT metadata, not a fixed version-specific end.
+- Raw application and explicitly addressed whole-sector type-101 resources are copied only within their validated ranges. Unknown and unaddressed members or resources, protected bounds and overlapping regions are refused. Embedded OTA program is not executed.
+- Boot flash 0x0000–0x3FFF and unit reserve 0xFF000–0xFFFFF are never writable. Unspecified sectors are not erased. This is a standard install, not an automatic firmware-specific clean reset; resources may overwrite old data and the new firmware may reinitialize storage on first boot.
+- Before writing: package integrity, key, geometry, device flash protection, complete fresh original 1 MiB backup, and a separate physical confirmation. All sectors are verified after writing. Source fingerprints and SHA-256 seals check consistency, not publisher authenticity; use a trusted compatible package.
+- Interrupted writes are not atomic. Independent recovery on stock bootloader has not been demonstrated. A backup alone is not proof of recovery. Do not use as a production updater or attempt a persistent bootloader installation.
+
+## Build and verification
+
+`make phase7a-test` runs portable synthetic package tests and independently compares all bytes of the simulated NOR; scenarios include arbitrary IDs/tags, varying application bounds, a corrupt current app, addressed resources, wrong model, overlap, forbidden ranges, source damage and backup mismatch. Earlier host tests remain regressions. `make phase7a-ram` builds the RAM artifact and checks its ELF address bounds. GitHub CI uploads `mashina-loader-standard-FWSC-EXPERIMENTAL` with `mashina-loader-standard-ram.bin`, checksums, source commit and build log.
+
+## Hardware status
+
+Not yet tested on physical hardware. Do not substitute this binary for an ordinary firmware package or install it permanently. The RAM harness still reads a chosen package copied as `LOADER/TEST.FWS` and a fresh exact same-unit backup copied as `LOADER/BEFORE.BIN` (1,048,576 bytes). This is a temporary test interface, not the planned native .fwsc filename browser. A future supervised test must establish recovery/risk and provide the full step-by-step procedure before proceeding. No additional SUM-1-specific hardware test is required.
+
+The final design calls for the resident USB bootstrap, selectable original .fwsc filenames, normal boot without a stick, and independent recovery. The standard writer itself does not depend on any MASHINA firmware being present.
