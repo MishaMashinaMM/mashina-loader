@@ -15,7 +15,7 @@ jobs:
         run: make test
       - name: Install pinned pi32v2 LLVM toolchain
         run: |
-          curl -fL --retry 3 -o toolchain.tar.xz https://github.com/jvitkauskas/pi32v2-llvm/releases/download/pi32v2-23.1.7-2/pi32v2-23.1.7-2-linux-x64.tar.xz
+          curl -fL --retry 3 -o toolchain.tar.xz https://github.com/jvitkauskas/pi32v2-llvm/releases/download/pi32v2-23.1.7-2/pi32v2-llvm-23.1.7-2-linux-x64.tar.xz
           echo 'cf889baf870ab959609343ba42bb5141dca731ed4fde96a24d8e8a97258a4257  toolchain.tar.xz' | sha256sum -c -
           mkdir -p toolchain
           tar -xJf toolchain.tar.xz -C toolchain
