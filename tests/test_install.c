@@ -91,7 +91,15 @@ int main(void){
     setup();prepared();
     assert(ml_install_execute(&io,&s)==ML_INSTALL_OK);
     assert(s.app_written==4&&s.reset_written==FWSC_PLAN_RESET_COUNT&&t.erase_count==4+FWSC_PLAN_RESET_COUNT&&t.erased[4]==4+FWSC_PLAN_RESET_COUNT);
-#if defined(ML_MASHINA_CLEAN_POOL)
+#if defined(ML_SUM1_TRANSITION)
+    for(uint32_t a=0;a<ML_CAPACITY;a+=ML_SECTOR){
+        int allowed=a==0xfc000u||a==0xfd000u||a==0xfe000u;
+        assert(!!ml_install_reset(a)==allowed);
+        if(allowed)assert(t.erased[a/ML_SECTOR]);
+        else if(!ml_install_app(a))assert(!t.erased[a/ML_SECTOR]);
+    }
+    assert(!ml_install_reset(0xfc0001u)&&!ml_install_reset(0xfc001u));
+#elif defined(ML_MASHINA_CLEAN_POOL)
     /* Independent expected whitelist, exhaustive over the physical chip. */
     for(uint32_t a=0;a<ML_CAPACITY;a+=ML_SECTOR){
         int allowed=(a>=0xa0000u&&a<0xc0000u)||a==0xd8000u||a==0xd9000u;
@@ -146,11 +154,11 @@ int main(void){
         for(unsigned j=0;j<ML_SECTOR;j++)assert(t.flash[a+j]==0xff);
     puts("Full clean pool/witness blank; already-blank sectors not erased");
 #endif
-#ifdef ML_MASHINA_TRANSITION
+#if defined(ML_MASHINA_TRANSITION) || defined(ML_SUM1_TRANSITION)
     setup();prepared();
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_STATE&&!t.erase_count);
     puts("HYBRID single-sector probe disabled in MASHINA transition");
-    puts("All MASHINA-transition NOR tests passed");
+    puts("All cross-family NOR tests passed");
 #else
     setup();t.probe=1;prepared();
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_OK&&s.verified==256);

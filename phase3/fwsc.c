@@ -393,12 +393,19 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efus
  * actual input bytes and read back programmed bytes, not trust this plan.
  * Profile derived from mashina-hybrid firmware/loader/ldr_core.c
  * at 298ed5f6ebe5749d0d563409851d89b84bd987e1. */
+#ifndef ML_SUM1_TRANSITION
 static const uint8_t hybrid_tag[32]="MASHINA-HYBRID-CLEAN-0001";
+#define source_tag hybrid_tag
+#else
+static const uint8_t source_tag[32]="MASHINA-FM1-LIB96-MPS2-ABI-0001";
+/* The audited BSP packer leaves the directory padding as erased plaintext. */
+static const uint8_t target_tag[32]={0};
+#endif
 /* P5a target tag and reset policy from mashina-fm1-fw v1.1
  * firmware/loader/ldr_core.c, ldr_layout_transition(). */
 #ifdef ML_MASHINA_TRANSITION
 static const uint8_t target_tag[32]="MASHINA-FM1-LIB96-MPS2-ABI-0001";
-#else
+#elif !defined(ML_SUM1_TRANSITION)
 #define target_tag hybrid_tag
 #endif
 static uint32_t plan_crc32(uint32_t crc,const uint8_t *b,uint32_t n){
@@ -416,7 +423,9 @@ fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w
        info->flash_index>=info->count||app->base!=FWSC_PLAN_FIRST||
        app->prct_end!=FWSC_PLAN_END||memcmp(app->layout_tag,target_tag,32))
         return FWSC_PLAN_PROFILE;
-#ifdef ML_MASHINA_TRANSITION
+#ifdef ML_SUM1_TRANSITION
+    if(memcmp(info->identity,"FM-1_8915",10)||info->count!=2)return FWSC_PLAN_PROFILE;
+#elif defined(ML_MASHINA_TRANSITION)
     /* This first physical cross-family test is specifically for v1.1. */
     if(memcmp(info->identity,"FM-1_924",9))return FWSC_PLAN_PROFILE;
 #endif
@@ -434,7 +443,11 @@ fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w
             if(sector==FWSC_PLAN_FIRST&&!off){
                 uint8_t tag[32];memcpy(tag,w->block+0xe0,32);
                 enc_key(tag,32,(uint16_t)(app->package_key^(0xe0u>>2)));
+#ifdef ML_SUM1_TRANSITION
+                for(unsigned i=0;i<sizeof tag;i++)if(tag[i]!=0xff)return FWSC_PLAN_PROFILE;
+#else
                 if(memcmp(tag,target_tag,32))return FWSC_PLAN_PROFILE;
+#endif
             }
         }
         if(sector>=FWSC_PLAN_FIRST)p->expected[(sector-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR]=~sum;
@@ -454,7 +467,7 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
     uint8_t tag[32];
     if(read(ctx,FWSC_PLAN_FIRST+0xe0u,tag,32))return FWSC_DEVICE_IO;
     enc_key(tag,32,(uint16_t)(p->key^(0xe0u>>2)));
-    if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
+    if(memcmp(tag,source_tag,32))return FWSC_PLAN_PROFILE;
 #if defined(ML_MASHINA_TRANSITION) && !defined(ML_MASHINA_CLEAN_POOL)
     /* P5a only: v1.1's flat-project boot formatter refuses to overwrite suspected
      * existing FPS1/FPO1 ownership. The official loader invalidates only
@@ -537,7 +550,9 @@ const char *fwsc_error(fwsc_rc rc){
     case FWSC_DEVICE_LAYOUT:return "DEVICE BOOT LAYOUT UNSUPPORTED";
     case FWSC_DEVICE_KEY:return "DEVICE KEY MISMATCH OR INVALID";
     case FWSC_PLAN_PROFILE:
-#ifdef ML_MASHINA_TRANSITION
+#ifdef ML_SUM1_TRANSITION
+        return "MASHINA TO SUM1 MISMATCH";
+#elif defined(ML_MASHINA_TRANSITION)
         return "HYBRID TO MASHINA MISMATCH";
 #else
         return "HYBRID PROFILE MISMATCH";

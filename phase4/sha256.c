@@ -29,14 +29,37 @@ static void compress(uint32_t h[8],const uint8_t b[64]){
     }
     h[0]+=a;h[1]+=z;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=q;
 }
-void ml_sha256(const uint8_t *data,uint32_t size,uint8_t out[32]){
-    uint32_t h[8]={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-    uint32_t n=size;
-    while(n>=64){compress(h,data);data+=64;n-=64;}
-    uint8_t tail[64]={0};memcpy(tail,data,n);tail[n]=0x80;
+static void init_hash(uint32_t h[8]){
+    static const uint32_t iv[8]={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    memcpy(h,iv,sizeof iv);
+}
+static void finish_hash(uint32_t h[8],const uint8_t *data,uint32_t n,uint32_t size,uint8_t out[32]){
+    uint8_t tail[64]={0};if(n)memcpy(tail,data,n);tail[n]=0x80;
     if(n>=56){compress(h,tail);memset(tail,0,sizeof tail);}
     uint32_t hi=size>>29,lo=size<<3;
     for(unsigned i=0;i<4;i++){tail[56+i]=(uint8_t)(hi>>(24-8*i));tail[60+i]=(uint8_t)(lo>>(24-8*i));}
     compress(h,tail);
     for(unsigned i=0;i<8;i++)for(unsigned j=0;j<4;j++)out[4*i+j]=(uint8_t)(h[i]>>(24-8*j));
+}
+void ml_sha256(const uint8_t *data,uint32_t size,uint8_t out[32]){
+    uint32_t h[8];init_hash(h);
+    uint32_t n=size;
+    while(n>=64){compress(h,data);data+=64;n-=64;}
+    finish_hash(h,data,n,size,out);
+}
+int ml_sha256_read(ml_sha256_read_at read,void *ctx,uint32_t size,uint8_t out[32]){
+    uint32_t h[8];init_hash(h);
+    uint8_t buf[512];
+    uint32_t at=0;
+    while(size-at>=sizeof buf){
+        if(read(ctx,at,buf,sizeof buf))return -1;
+        for(unsigned i=0;i<sizeof buf;i+=64)compress(h,buf+i);
+        at+=sizeof buf;
+    }
+    uint32_t n=size-at;
+    if(n&&read(ctx,at,buf,n))return -1;
+    uint32_t i=0;
+    while(n-i>=64){compress(h,buf+i);i+=64;}
+    finish_hash(h,buf+i,n-i,size,out);
+    return 0;
 }

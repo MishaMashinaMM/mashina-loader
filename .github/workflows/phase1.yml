@@ -167,3 +167,17 @@ jobs:
           name: mashina-loader-phase5b-MASHINA-CLEAN-POOL-EXPERIMENTAL
           path: build/phase5b-artifact/
           if-no-files-found: error
+      - name: Test MASHINA to SUM1 plan, NOR writer and streamed release checksum
+        run: make phase6b-test
+      - name: Build experimental MASHINA to SUM1 installer
+        run: |
+          set -o pipefail
+          make phase6b-ram 2>&1 | tee phase6b-build-log.txt
+          cp phase6b-build-log.txt build/phase6b-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase6b-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase6b-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase6b-MASHINA-TO-SUM1-EXPERIMENTAL
+          path: build/phase6b-artifact/
+          if-no-files-found: error

@@ -300,3 +300,43 @@ build/phase5b.elf: build/start.o build/phase5b-probe.o build/phase5b-fwsc.o buil
 build/phase5b-artifact/mashina-loader-phase5b-mashina-clean-install-ram.bin: build/phase5b.elf
 	mkdir -p build/phase5b-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# P6b: isolated MASHINA v1.1 -> exact official SUM-1 v0.8.11 release.
+.PHONY: phase6b-test phase6b-ram
+phase6b-test: build/plan-sum1-test build/install-sum1-test build/release-hash-test
+	python3 tests/test_plan_sum1.py ./build/plan-sum1-test
+	./build/install-sum1-test
+	./build/release-hash-test
+build/plan-sum1-test: tests/test_plan.c phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DML_SUM1_TRANSITION=1 -Iphase3 tests/test_plan.c phase3/fwsc.c -o $@
+build/install-sum1-test: tests/test_install.c phase4/install.c phase4/install.h phase4/sha256.c phase4/sha256.h phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DML_SUM1_TRANSITION=1 -Iphase3 -Iphase4 tests/test_install.c phase4/install.c phase4/sha256.c -o $@
+phase6b-ram: build/phase6b-artifact/mashina-loader-phase6b-sum1-install-ram.bin
+	python3 tools/check_elf.py build/phase6b.elf build/phase6b-artifact/mashina-loader-phase6b-sum1-install-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE6B.md build/phase6b-artifact/READ-ME-FIRST.md
+	(cd build/phase6b-artifact && sha256sum mashina-loader-phase6b-sum1-install-ram.bin > SHA256SUMS)
+build/phase6b-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h phase4/install.h phase6/sum1_release.h phase4/sha256.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -Iphase6 -DML_SUM1_TRANSITION=1 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase6b-fwsc.o: phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DML_SUM1_TRANSITION=1 -c $< -o $@
+build/phase6b-device.o: phase3/device_read.c phase3/device_read.h phase3/fwsc.h phase4/install.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_SUM1_TRANSITION=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase6b-install.o: phase4/install.c phase4/install.h phase4/sha256.h phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_SUM1_TRANSITION=1 -c $< -o $@
+build/phase6b.elf: build/start.o build/phase6b-probe.o build/phase6b-fwsc.o build/phase6b-device.o build/phase6b-install.o build/phase6b-release.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase6b.map -o $@ $(filter %.o,$^)
+build/phase6b-artifact/mashina-loader-phase6b-sum1-install-ram.bin: build/phase6b.elf
+	mkdir -p build/phase6b-artifact
+	$(OBJCOPY) -O binary -j .text $< $@
+build/phase6b-release.o: phase6/sum1_release.c phase6/sum1_release.h phase4/sha256.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase4 -Iphase6 -c $< -o $@
+build/release-hash-test: tests/test_release_hash.c phase6/sum1_release.c phase6/sum1_release.h phase4/sha256.c phase4/sha256.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase4 -Iphase6 tests/test_release_hash.c phase6/sum1_release.c phase4/sha256.c -o $@

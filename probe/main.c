@@ -19,6 +19,12 @@ extern uint32_t ml_usb_stage2(void);
 #include "device_read.h"
 #ifdef PHASE4_INSTALL
 #include "install.h"
+#ifdef ML_SUM1_TRANSITION
+#include "sum1_release.h"
+#if !defined(PHASE4_FULL_TEST) || defined(PHASE4_ONE_SECTOR)
+#error "P6b requires the full-install harness"
+#endif
+#endif
 #if defined(ML_MASHINA_TRANSITION) && (!defined(PHASE4_FULL_TEST) || defined(PHASE4_ONE_SECTOR))
 #error P5a requires the full-install harness and never the probe writer
 #endif
@@ -278,7 +284,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#if defined(ML_MASHINA_CLEAN_POOL)
+#if defined(ML_SUM1_TRANSITION)
+    textline(8,"MASHINA LOADER P6B",0xfd20,2);
+#elif defined(ML_MASHINA_CLEAN_POOL)
     textline(8,"MASHINA LOADER P5B",0xfd20,2);
 #elif defined(ML_MASHINA_TRANSITION)
     textline(8,"MASHINA LOADER P5A",0xfd20,2);
@@ -300,7 +308,9 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#if defined(ML_MASHINA_TRANSITION)
+#if defined(ML_SUM1_TRANSITION)
+    textline(32,"EXPERIMENTAL - MASHINA TO SUM1",0xfd20,1);
+#elif defined(ML_MASHINA_TRANSITION)
     textline(32,"EXPERIMENTAL - HYBRID TO MASHINA",0xfd20,1);
 #elif defined(PHASE4_FULL_TEST)
     textline(32,"EXPERIMENTAL - FULL APP INSTALL",0xfd20,1);
@@ -356,6 +366,11 @@ __attribute__((noreturn)) void probe_main(void){
         result("READ FAILED","MISSING LOADER/TEST.FWS",0);
     probe_status("CHECKING FWSC - PLEASE WAIT");
     sqfat_file_t file={&fat,first,first,0,size};
+#ifdef ML_SUM1_TRANSITION
+    probe_status("CHECKING SUM1 RELEASE HASH");
+    if(ml_sum1_release_check(inspect_read_at,&file,size))
+        result("FWSC REJECTED","USE OFFICIAL SUM1 V0.8.11",0);
+#endif
     fwsc_rc rc=fwsc_inspect(inspect_read_at,&file,size,&inspect_work,&inspect_info);
     if(rc!=FWSC_OK)result("FWSC REJECTED",fwsc_error(rc),0);
 #ifdef PHASE3_DEEP
@@ -390,6 +405,12 @@ __attribute__((noreturn)) void probe_main(void){
     probe_status("CHECKING FULL BACKUP");
     ml_install_rc ir=ml_install_prepare(&io,&install_state);
     if(ir!=ML_INSTALL_OK){ml_device_close();result("PREFLIGHT FAILED",ml_install_error(ir),0);}
+#ifdef ML_SUM1_TRANSITION
+    probe_status("RECHECKING SUM1 RELEASE HASH");
+    if(ml_sum1_release_check(inspect_read_at,&file,size)){
+        ml_device_close();result("PREFLIGHT FAILED","SUM1 RELEASE HASH MISMATCH",0);
+    }
+#endif
     if(install_end(&file)||install_end(&before)){ml_device_close();result("PREFLIGHT FAILED","BAD FILE CLUSTER CHAIN",0);}
     if(install_state.changed!=inspect_plan.changed||install_state.reset_nonblank!=inspect_plan.reset_nonblank||
        ml_device_check_write_ready()){
@@ -410,7 +431,9 @@ __attribute__((noreturn)) void probe_main(void){
     char line[40];
     decimal_line(line,"APP TO WRITE: ",install_state.changed);textline(90,line,0xffff,1);
     decimal_line(line,"RESET TO ERASE: ",install_state.reset_nonblank);textline(102,line,0xffff,1);
-#ifdef ML_MASHINA_CLEAN_POOL
+#if defined(ML_SUM1_TRANSITION)
+    textline(120,"CLEAN SUM1 SETTINGS - LOSES DATA",0xfd20,1);
+#elif defined(ML_MASHINA_CLEAN_POOL)
     textline(120,"CLEAN PROJECT POOL - LOSES DATA",0xfd20,1);
 #else
     textline(120,"CLEAN INSTALL - LOSES DATA",0xfd20,1);

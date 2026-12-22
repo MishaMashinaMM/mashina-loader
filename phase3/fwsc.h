@@ -61,10 +61,18 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t capacity,uint16_t
 #define FWSC_PLAN_COUNT ((FWSC_PLAN_END-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR)
 /* Separate compile-time write policies. P5a accepts ONLY a HYBRID source
  * and a normal MASHINA LIB96/MPS2 target. No union of reset addresses. */
+#if defined(ML_SUM1_TRANSITION) && defined(ML_MASHINA_TRANSITION)
+#error "Select exactly one cross-family write policy"
+#endif
 #if defined(ML_MASHINA_CLEAN_POOL) && !defined(ML_MASHINA_TRANSITION)
 #error "Clean project-pool policy requires the exact cross-family transition"
 #endif
-#if defined(ML_MASHINA_CLEAN_POOL)
+#if defined(ML_SUM1_TRANSITION)
+/* SUM-1 v0.8.11 src/store/s1_store.h: scenes, settings slots.
+ * No project, sample, Wi-Fi, VM, OTA staging, boot or reserve erases. */
+#define FWSC_PLAN_RESET_COUNT 3u
+static inline uint32_t fwsc_reset_addr(unsigned i){return 0xfc000u+i*4096u;}
+#elif defined(ML_MASHINA_CLEAN_POOL)
 /* MASHINA v1.1 owns 32 flat-project sectors plus two ownership witnesses.
  * Its first-boot formatter rejects suspected torn FPS1/FPO1 headers even
  * when they are foreign sample bytes. For an explicit destructive HYBRID

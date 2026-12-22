@@ -57,7 +57,14 @@ P3c hardware confirmed package FM-1_924 (MASHINA v1.1), package/device key 980F,
 
 P5a safely refused the physical HYBRID-to-MASHINA transition: foreign sample bytes can match the conservative torn-FPS1 predicate of v1.1's first-boot formatter. P5b explicitly authorizes a clean reset of the destination's complete 32-sector project pool (0xA0000–0xBFFFF) and both ownership-witness sectors (0xD8000/0xD9000), derived from `mashina-fm1-fw` v1.1 `firmware/src/flat_project_store.c` and `project_refs_init.c`. This is a deliberate extension beyond the upstream two-marker updater, restricted to exact HYBRID → FM-1_924, not a general updater or a same-family update. Only dirty sectors are erased; the full intended flash is sealed and read back, all other non-app sectors remain unchanged until the new app performs its native first-boot initialization. Physical P5b result (2026-12-22): owner reported expected installation/verification and successful MASHINA v1.1 boot after restart on the stock bootloader. Owner subsequently confirmed saving and loading projects after power cycle: writable destination storage initialization passed. Exact final sector counts have not been separately reported. This establishes the first cross-family USB application flash and boot, not persistent loader startup, recovery after interruption, or general package compatibility. [Test instructions](docs/TESTING_PHASE5B.md).
 
+## Phase 6 — first outside-ecosystem firmware (experimental)
+
+P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980F, JEDEC 856014 and one MiB stock boot layout. P6b restricts the first write test to MASHINA LIB96/MPS2 → exact official SUM-1 v0.8.11 package (SHA-256 check, twice before physical authorization). The audited SUM-1 source at [17ffc4b](https://github.com/grownseed/sum-1/tree/17ffc4bdc221f33b8ce4a71a9e9c134265150f45) and pinned Felucca BSP [1469240](https://github.com/hugelton/felucca-bsp/tree/1469240242ff4bd7a5d8b0fe4ea910cb3c894daa) confirm the same app range 0x4000–0x92FFF and no MASHINA layout tag. Only SUM-1's documented scenes/preferences sectors FC000, FD000 and FE000 can be cleared; other non-app sectors remain unchanged by the installer. This is an explicitly clean application install, not a universal installer or the native updater's OTA staging flow. Independent recovery is still unverified. [Phase 6b test instructions](docs/TESTING_PHASE6B.md).
+
 ## Build and test
+
+- `make phase6b-test`: SUM-1 plan, exact write set and streaming release-checksum tests.
+- `make phase6b-ram`: experimental MASHINA → official SUM-1 v0.8.11 RAM installer.
 
 - `make phase5b-test`: full destination clean-pool plan and simulated NOR checks.
 - `make phase5b-ram`: experimental clean-pool HYBRID → MASHINA installer.
