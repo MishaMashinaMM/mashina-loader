@@ -77,3 +77,26 @@ build/phase2-ram.elf: build/start.o build/phase2-probe.o build/phase2-bootstrap.
 build/phase2-artifact/mashina-loader-phase2-ram.bin: build/phase2-ram.elf
 	mkdir -p build/phase2-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# Phase 3: portable, bounded FWSC reader shared by host tests and FM1 RAM probe.
+.PHONY: phase3-test phase3-ram
+phase3-test: build/fwsc-info
+	python3 tests/test_fwsc.py ./build/fwsc-info
+build/fwsc-info: tools/fwsc_info.c phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase3 tools/fwsc_info.c phase3/fwsc.c -o $@
+phase3-ram: build/phase3-artifact/mashina-loader-phase3-ram.bin
+	python3 tools/check_elf.py build/phase3-ram.elf build/phase3-artifact/mashina-loader-phase3-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE3.md build/phase3-artifact/READ-ME-FIRST.md
+	(cd build/phase3-artifact && sha256sum mashina-loader-phase3-ram.bin > SHA256SUMS)
+build/phase3-fwsc.o: phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -c $< -o $@
+build/phase3-probe.o: probe/main.c probe/reader.h phase3/fwsc.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DPHASE3_RAM=1 -c $< -o $@
+build/phase3-ram.elf: build/start.o build/phase3-probe.o build/phase3-fwsc.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase3-ram.map -o $@ $(filter %.o,$^)
+build/phase3-artifact/mashina-loader-phase3-ram.bin: build/phase3-ram.elf
+	mkdir -p build/phase3-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

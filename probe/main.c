@@ -13,6 +13,8 @@ int memcmp(const void *,const void *,size_t);
 #ifdef PHASE2_RAM
 #include "phase2_fixture_expected.h"
 extern uint32_t ml_usb_stage2(void);
+#elif defined(PHASE3_RAM)
+#include "fwsc.h"
 #else
 #include "fixture_expected.h"
 #endif
@@ -73,6 +75,43 @@ static uint32_t sie_rd(uint32_t r){
 }
 #include "usb_storage_host.h"
 static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);return r||sie_fault;}
+#ifdef PHASE3_RAM
+/* Adapt the tested FAT32 forward-only file reader to the portable inspector.
+ * Skipped bytes are actually read; don't bypass chain traversal or bounds. */
+static fwsc_work inspect_work;
+static fwsc_info inspect_info;
+static uint8_t inspect_skip[512];
+static int inspect_read_at(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
+    sqfat_file_t *v=ctx;
+    if(at>v->size||n>v->size-at)return -1;
+    if(at<v->pos&&sf_file(v,0,inspect_skip,0))return -1;
+    while(v->pos<at){
+        uint32_t z=at-v->pos;if(z>sizeof inspect_skip)z=sizeof inspect_skip;
+        if(sf_file(v,v->pos,inspect_skip,z))return -1;
+    }
+    return sf_file(v,at,out,n)||sie_fault;
+}
+static void decimal_line(char out[40],const char *label,uint32_t value){
+    unsigned i=0,j=0;char tmp[10];
+    while(label[i]&&i<28){out[i]=label[i];i++;}
+    do{tmp[j++]=(char)('0'+value%10u);value/=10u;}while(value&&j<sizeof tmp);
+    while(j)out[i++]=tmp[--j];out[i]=0;
+}
+static void inspect_success(void){
+    fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"FWSC READ OK",0x07e0,2);
+    char id[33];memcpy(id,inspect_info.identity,sizeof id);
+    for(unsigned i=0;i<32&&id[i];i++)if(id[i]=='_')id[i]=' ';
+    textline(92,id,0xffff,1);
+    char line[40];
+    decimal_line(line,"FLASH BYTES: ",inspect_info.members[inspect_info.flash_index].size);textline(108,line,0xffff,1);
+    textline(124,"FLASH CRC AND HEADER OK",0x07e0,1);
+    decimal_line(line,"OTHER CRC UNVERIFIED: ",inspect_info.raw_crc_mismatches);textline(140,line,0xffff,1);
+    textline(156,"READ ONLY - NOT INSTALL READY",0xfd20,1);
+    textline(174,"POWER OFF / ON TO EXIT",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+#endif
 #endif
 /* FM1 PLAY scan, documented in m-bootloader board.rs and SPEC section 8.
  * Explicit physical confirmation prevents automatic host-mode entry while a PC
@@ -100,6 +139,8 @@ __attribute__((noreturn)) void probe_main(void){
     lcd_init();
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
+#elif defined(PHASE3_RAM)
+    textline(8,"MASHINA LOADER P3",0xfd20,2);
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
@@ -128,6 +169,23 @@ __attribute__((noreturn)) void probe_main(void){
     uint32_t (*volatile entry)(uint32_t)=(uint32_t (*)(uint32_t))(uintptr_t)payload;
     if(entry(60)!=0x4d4c4f4bu)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
     result("USB STAGE2 OK","32768 BYTES VERIFIED AND RUN",1);
+#elif defined(PHASE3_RAM)
+    probe_status("USB HOST START");
+    int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
+    if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
+    sqfat_t fat={us_blocks,0,0,0,0,0,0,us_sec,read_sector,0};
+    uint32_t folder,size,first;
+    if(sf_mount(&fat))result("READ FAILED","FAT32 MOUNT FAILED",0);
+    if(probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size)||
+       probe_find(&fat,folder,"TEST    FWS",0,&first,&size))
+        result("READ FAILED","MISSING LOADER/TEST.FWS",0);
+    probe_status("CHECKING FWSC - PLEASE WAIT");
+    sqfat_file_t file={&fat,first,first,0,size};
+    fwsc_rc rc=fwsc_inspect(inspect_read_at,&file,size,&inspect_work,&inspect_info);
+    if(rc!=FWSC_OK)result("FWSC REJECTED",fwsc_error(rc),0);
+    if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
+        result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
+    inspect_success();
 #else
     probe_status("USB HOST START");
     int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}

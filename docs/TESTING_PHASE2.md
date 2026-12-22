@@ -14,3 +14,7 @@
 6. Unplug the stick, power-cycle, and verify that MASHINA HYBRID (or whatever was installed) still works normally.
 
 Passing this test validates the read-only C loader with the stage-2 file format and RAM layout in the ROM-started harness. It does not yet establish bootloader cold-start behavior, linked Rust integration on hardware, package compatibility, or power-loss safety.
+
+## Physical result
+
+2026-12-22: device owner reported the exact expected `USB STAGE2 OK / 32768 BYTES VERIFIED AND RUN` screen on FM1. Maximum-size RAM stage loading and execution passed. Post-test return to the original installed firmware was not yet separately reported.

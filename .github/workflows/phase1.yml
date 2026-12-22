@@ -48,3 +48,17 @@ jobs:
           name: mashina-loader-phase2-RAM-ONLY
           path: build/phase2-artifact/
           if-no-files-found: error
+      - name: Test read-only FWSC inspection on host
+        run: make phase3-test
+      - name: Build Phase 3 read-only RAM package inspector
+        run: |
+          set -o pipefail
+          make phase3-ram 2>&1 | tee phase3-build-log.txt
+          cp phase3-build-log.txt build/phase3-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase3-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase3-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase3-RAM-ONLY
+          path: build/phase3-artifact/
+          if-no-files-found: error
