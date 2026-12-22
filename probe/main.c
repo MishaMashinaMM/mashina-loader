@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <stdint.h>
+#include <stddef.h>
+void *memset(void *,int,size_t);
+void *memcpy(void *,const void *,size_t);
+int memcmp(const void *,const void *,size_t);
+#include "fm1_time.h"
+#include "fm1_sys.h"
+#include "fm1_usb.h"
+#include "fm1_lcd_hw.h"
+#include "lcd.c"
+#include "reader.h"
+#include "fixture_expected.h"
+
+/* A deliberately tiny screen font, rows packed as five bits. */
+static const uint8_t font[][7]={
+ {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
+ {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
+ {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
+ {7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+ {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+ {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
+ {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
+ {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+ {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+ {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+ {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+ {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+ {14,17,17,15,1,1,14},{0,0,0,31,0,0,0},{0,4,4,0,4,4,0},
+ {0,0,0,0,0,6,6},{1,2,2,4,8,8,16},{0,0,0,0,0,0,0}
+};
+static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;default:return 40;}}
+static uint16_t rowpixels[240*16] __attribute__((aligned(4)));
+static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){
+    unsigned h=8u*scale;uint16_t swap=(uint16_t)((color>>8)|(color<<8));
+    lcd_sync();memset(rowpixels,0,240u*h*2);
+    for(unsigned j=0;s[j]&&j<240u/(6u*scale);j++){
+        const uint8_t *g=font[glyph(s[j])];
+        for(unsigned r=0;r<7;r++)for(unsigned x=0;x<5;x++)if(g[r]&(16u>>x))
+            for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++)
+                rowpixels[(r*scale+dy)*240+j*6*scale+x*scale+dx]=swap;
+    }
+    lcd_blit(0,y,240,h,rowpixels);lcd_sync();
+}
+static void probe_status(const char *s){textline(112,s,0xffff,1);}
+static void result(const char *s,const char *why,int ok){
+    fm1_usb_host_off();
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(72,s,ok?0x07e0:0xf800,2);
+    textline(104,why,0xffff,1);
+    textline(174,"POWER OFF / ON TO EXIT",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+/* SIE register subset from the Felucca USB driver. Each access is bounded. */
+enum {S_FADDR=0,S_POWER=1,S_INDEX=14,S_TXMAXP=16,S_CSR0=17,S_TXCSR1=17,S_RXMAXP=19,S_RXCSR1=20,S_COUNT0=22,S_RXCOUNT1=22};
+static int sie_fault;
+static void sie_wr(uint32_t r,uint32_t v){
+    if(!fm1_usb_sie_on()){sie_fault=1;return;}
+    fm1_usb_sie_wr_start(r,v);uint32_t n=20000;
+    while(!fm1_usb_sie_done()&&--n){}if(!n)sie_fault=1;
+}
+static uint32_t sie_rd(uint32_t r){
+    if(!fm1_usb_sie_on()){sie_fault=1;return 0;}
+    fm1_usb_sie_rd_start(r);uint32_t n=20000;
+    while(!fm1_usb_sie_done()&&--n){}if(!n){sie_fault=1;return 0;}
+    return fm1_usb_sie_data();
+}
+#include "usb_storage_host.h"
+static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);return r||sie_fault;}
+/* FM1 PLAY scan, documented in m-bootloader board.rs and SPEC section 8.
+ * Explicit physical confirmation prevents automatic host-mode entry while a PC
+ * cable is still connected. Confirm only AFTER removing the PC cable. */
+#define PA(off) (*(volatile uint32_t *)(0x50000u+(off)))
+#define PH(off) (*(volatile uint32_t *)(0x501c0u+(off)))
+static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
+static void key_init(void){
+    const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10), in=1u<<6;
+    PA(0)&=~outs;PA(8)&=~outs;PA(8)|=in;PA(12)|=in;PA(16)|=in;PA(20)&=~in;
+    PH(0)&=~((1u<<6)|(1u<<9));PH(8)&=~((1u<<6)|(1u<<9));
+}
+static void shift(uint16_t word){for(int i=15;i>=0;i--){pa_level(4,(word>>i)&1);pa_level(3,1);__asm__ volatile("csync" ::: "memory");pa_level(3,0);}pa_level(1,1);__asm__ volatile("csync" ::: "memory");pa_level(1,0);}
+static int play_down(void){shift(0xfbffu);fm1_delay_us(10);int down=!(PA(4)&(1u<<6));shift(0xffffu);return down;}
+static int confirmed(void){
+    unsigned release=0,held=0;
+    /* At most 120 seconds, release first, then hold PLAY for 300 ms. */
+    for(unsigned i=0;i<12000;i++){int down=play_down();if(release<10)release=down?0:release+1;else if(down){if(++held>=30)return 1;}else held=0;fm1_wdt_feed();fm1_delay_ms(10);}
+    return 0;
+}
+extern uint32_t _bss_start[],_bss_end[];
+__attribute__((noreturn)) void probe_main(void){
+    fm1_core1_stop();for(uint32_t *p=_bss_start;p<_bss_end;p++)*p=0;
+    fm1_wdt_stop();fm1_time_init();fm1_usb_host_off();
+    lcd_init();textline(8,"MASHINA LOADER",0xfd20,2);textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
+    textline(64,"REMOVE PC USB CABLE",0xffff,1);textline(80,"ATTACH POWERED OTG AND STICK",0xffff,1);textline(96,"HOLD PLAY TO START",0xffff,1);
+    key_init();if(!confirmed())result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
+    probe_status("USB HOST START");
+    int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
+    if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
+    probe_status("READING LOADER/PROBE.BIN");
+    sqfat_t fat={us_blocks,0,0,0,0,0,0,us_sec,read_sector,0};
+    uint8_t *const payload=(uint8_t *)(uintptr_t)0x01c50000u;
+    enum probe_rc rc=probe_load(&fat,payload,expected_fixture);
+    if(rc!=PROBE_OK){static const char *errors[]={"OK","FAT32 MOUNT FAILED","LOADER FOLDER INVALID","PROBE.BIN INVALID","WRONG FILE LENGTH","BAD FILE CLUSTER CHAIN","FIXTURE BYTES DO NOT MATCH"};result("READ FAILED",errors[rc],0);}
+    /* No generic RAM execution: this can only run the exact byte-for-byte
+     * code compiled into the current probe, at a separately reserved address. */
+    fm1_usb_host_off();__asm__ volatile("csync\n\tssync" ::: "memory");
+    uint32_t (*volatile entry)(void)=(uint32_t (*)(void))(uintptr_t)payload;
+    if(entry()!=PROBE_RESULT)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
+    result("USB RAM EXEC OK","2048 BYTES VERIFIED AND RUN",1);
+    __builtin_unreachable();
+}

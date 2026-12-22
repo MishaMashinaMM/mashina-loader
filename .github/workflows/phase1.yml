@@ -1,0 +1,33 @@
+name: Phase 1 - RAM-only USB loader
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test FAT32 reader (ASan and UBSan)
+        run: make test
+      - name: Install pinned pi32v2 LLVM toolchain
+        run: |
+          curl -fL --retry 3 -o toolchain.tar.xz https://github.com/jvitkauskas/pi32v2-llvm/releases/download/pi32v2-23.1.7-2/pi32v2-23.1.7-2-linux-x64.tar.xz
+          echo 'cf889baf870ab959609343ba42bb5141dca731ed4fde96a24d8e8a97258a4257  toolchain.tar.xz' | sha256sum -c -
+          mkdir -p toolchain
+          tar -xJf toolchain.tar.xz -C toolchain
+      - name: Build FM1 RAM probe and exact-match fixture
+        run: |
+          set -o pipefail
+          make cross 2>&1 | tee build-log.txt
+          cp build-log.txt build/artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase1-RAM-ONLY
+          path: build/artifact/
+          if-no-files-found: error

@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <stddef.h>
+void *memset(void *dst,int value,size_t n){unsigned char *p=dst;while(n--)*p++=(unsigned char)value;return dst;}
+void *memcpy(void *dst,const void *src,size_t n){unsigned char *p=dst;const unsigned char *s=src;while(n--)*p++=*s++;return dst;}
+int memcmp(const void *a,const void *b,size_t n){const unsigned char *p=a,*q=b;while(n--){if(*p!=*q)return (int)*p-(int)*q;++p;++q;}return 0;}
