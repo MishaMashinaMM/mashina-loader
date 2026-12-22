@@ -710,7 +710,11 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
 #endif /* standard */
 #endif /* one sector */
+#ifdef ML_FWSC_BROWSER
+    textline(144,"PRESS AND HOLD PLAY 2 SEC",0xffff,1);
+#else
     textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
+#endif
     textline(158,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
     textline(170,"DO NOT REMOVE USB AFTER START",0xfd20,1);
 #ifdef ML_STANDARD_INSTALL
