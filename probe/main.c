@@ -278,7 +278,7 @@ static int confirm_hold(unsigned hold_ticks){
     return 0;
 }
 #ifdef ML_FWSC_BROWSER
-static ml_browser_file browser_files[ML_BROWSER_MAX];
+static ml_browser_page browser_page;
 static const ml_browser_file *browser_selected;
 static void browser_alias_line(char line[40],const ml_browser_file *f){
     const char prefix[]="ALIAS: ";
@@ -298,8 +298,8 @@ static unsigned browser_input(unsigned *enc){
 static void browser_row(uint32_t index,uint32_t count,uint32_t top,uint32_t selected){
     if(index<top||index>=top+ML_BROWSER_ROWS)return;
     char line[41]={0};
-    if(index<count){
-        const char *name=browser_files[index].name;
+    if(index<count&&ml_browser_contains(&browser_page,index)){
+        const char *name=browser_page.files[index-browser_page.base].name;
         unsigned n=0;while(name[n]&&n<ML_BROWSER_NAME-1u)n++;
         if(n<=38u){for(unsigned i=0;i<n;i++)line[i+1u]=name[i];}
         else {
@@ -324,7 +324,7 @@ static void browser_selection(uint32_t index,uint32_t count,uint32_t top,uint32_
         browser_row(old,count,top,index);
         browser_row(index,count,top,index);
     }
-    browser_alias_line(line,&browser_files[index]);textline(184,line,0xbdf7,1);
+    browser_alias_line(line,&browser_page.files[index-browser_page.base]);textline(184,line,0xbdf7,1);
 }
 static void browser_screen(uint32_t count){
     lcd_fill(0,64,240,176,0);lcd_sync();
@@ -346,8 +346,7 @@ __attribute__((noreturn)) static void browser_dry_run(void){
     decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(120,line,0xffff,1);
     decimal_line(line,"CHANGE: ",inspect_plan.changed);textline(132,line,0xffff,1);
     textline(150,"DEVICE MATCH OK",0x07e0,1);
-    textline(162,ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)?
-        "NO BEFORE.BIN - WRITE DISABLED":"NEW NOR - WRITE NOT VALIDATED",0xfd20,1);
+    textline(162,"NO BEFORE.BIN - WRITE DISABLED",0xfd20,1);
     textline(174,"NO FLASH WRITES",0x07e0,1);
     char jedec[]="JEDEC: 000000";const char hex[]="0123456789ABCDEF";
     for(unsigned i=0;i<6;i++)jedec[7+i]=hex[(inspect_hw.jedec>>(20u-4u*i))&15u];
@@ -355,20 +354,52 @@ __attribute__((noreturn)) static void browser_dry_run(void){
     textline(202,"POWER OFF / ON TO EXIT",0xffff,1);
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
-static const ml_browser_file *browser_select(uint32_t count){
-    ml_browser_keys keys={0};
-    uint32_t index=0,top=0;browser_screen(count);
+static void browser_check(ml_browser_rc rc){
+    if(rc==ML_BROWSER_AMBIGUOUS)result("READ FAILED","AMBIGUOUS FILE ENTRIES",0);
+    if(rc==ML_BROWSER_CHANGED)result("READ FAILED","DIRECTORY CHANGED - RESTART",0);
+    if(rc!=ML_BROWSER_OK||sie_fault)result("READ FAILED","BAD DIRECTORY CHAIN",0);
+}
+static const ml_browser_file *browser_select(sqfat_t *fat,uint32_t root){
+    uint32_t count=browser_page.total,index=0,top=0;
+    ml_browser_keys keys={0};browser_screen(count);
     uint32_t last=fm1_ticks();
     for(;;){
         unsigned enc,buttons=browser_input(&enc);
         ml_browser_event ev=ml_browser_tick(&keys,buttons,enc);
-        if(ev==ML_KEY_SELECT)return &browser_files[index];
+        if(ev==ML_KEY_SELECT){
+            const ml_browser_file *selected=&browser_page.files[index-browser_page.base];
+            textline(198,"RECHECKING FILE ENTRY",0xffff,1);
+            browser_check(ml_browser_validate(fat,root,selected,count));
+            return selected;
+        }
         if(ev==ML_KEY_NEXT||ev==ML_KEY_PREV){
             uint32_t old=index,oldtop=top;
-            if(ev==ML_KEY_NEXT)index=(index+1u==count)?0u:index+1u;
+            if(ev==ML_KEY_NEXT)index=(index==count-1u)?0u:index+1u;
             else index=index?index-1u:count-1u;
-            top=ml_browser_top(top,index);
-            if(index!=old)browser_selection(index,count,top,old,oldtop);
+            if(!ml_browser_contains(&browser_page,index)){
+                /* Load the next alphabetical batch only at its boundary.
+                 * At wrap, FIRST/LAST use a NULL anchor. */
+                int reverse=ev==ML_KEY_PREV;
+                const ml_browser_file *anchor=0;
+                if((reverse&&old!=0u)||(!reverse&&old!=count-1u))
+                    anchor=&browser_page.files[reverse?0:browser_page.used-1u];
+                textline(198,"LOADING MORE FILES",0xffff,1);
+                browser_check(ml_browser_load(fat,root,&browser_page,anchor,reverse));
+                if(browser_page.total!=count||!ml_browser_contains(&browser_page,index))
+                    browser_check(ML_BROWSER_CHANGED);
+                top=reverse&&browser_page.used>ML_BROWSER_ROWS?
+                    browser_page.base+browser_page.used-ML_BROWSER_ROWS:browser_page.base;
+                /* Force redraw after replacing the cache. */
+                browser_selection(index,count,top,count,oldtop);
+                textline(198,"SELECT / OCT +/- - BROWSE",0xffff,1);
+                /* Contacts may have advanced while reading the directory;
+                 * relearn their state rather than invent a detent. */
+                keys.enc_started=0;
+            }else{
+                top=ml_browser_top(top,index);
+                if(top<browser_page.base)top=browser_page.base;
+                if(index!=old)browser_selection(index,count,top,old,oldtop);
+            }
             last=fm1_ticks();
         }
         if((uint32_t)(fm1_ticks()-last)>=120u*1000000u*FM1_TICKS_PER_US)
@@ -546,16 +577,13 @@ __attribute__((noreturn)) void probe_main(void){
     uint32_t folder=0,size=0,first=0;
     if(sf_mount(&fat))result("READ FAILED","FAT32 MOUNT FAILED",0);
 #ifdef ML_FWSC_BROWSER
-    uint32_t firmware_dir=0,count=0;
+    uint32_t firmware_dir=0;
     probe_status("SCANNING FIRMWARE FOLDER");
     if(probe_find(&fat,fat.root,"FIRMWARE   ",1,&firmware_dir,&size))
         result("READ FAILED","MISSING /FIRMWARE FOLDER",0);
-    ml_browser_rc br=ml_browser_scan(&fat,firmware_dir,browser_files,ML_BROWSER_MAX,&count);
-    if(br==ML_BROWSER_TOO_MANY)result("READ FAILED","MAX 32 FWSC FILES PER FOLDER",0);
-    if(br==ML_BROWSER_AMBIGUOUS)result("READ FAILED","AMBIGUOUS FILE ENTRIES",0);
-    if(br!=ML_BROWSER_OK||sie_fault)result("READ FAILED","BAD DIRECTORY CHAIN",0);
-    if(!count)result("NO FWSC FILES","COPY .FWSC INTO /FIRMWARE",0);
-    browser_selected=browser_select(count);
+    browser_check(ml_browser_load(&fat,firmware_dir,&browser_page,0,0));
+    if(!browser_page.total)result("NO FWSC FILES","COPY .FWSC INTO /FIRMWARE",0);
+    browser_selected=browser_select(&fat,firmware_dir);
     first=browser_selected->first;size=browser_selected->size;
     if(!sf_cluster(&fat,first)||!size||size>FWSC_MAX_BYTES)
         result("FILE REJECTED","INVALID FILE SIZE OR CLUSTER",0);
@@ -619,7 +647,7 @@ __attribute__((noreturn)) void probe_main(void){
         result("BACKUP REJECTED","LOADER/BEFORE.BIN - 1 MIB",0);
 #endif
     if(!ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)){
-        ml_device_close();result("WRITE DISABLED","NEW NOR - DRY RUN ONLY",0);
+        ml_device_close();result("DEVICE REJECTED","UNSUPPORTED WRITE GEOMETRY",0);
     }
     sqfat_file_t before={&fat,before_first,before_first,0,before_size};
     install_context ictx={&file,&before};
@@ -685,6 +713,12 @@ __attribute__((noreturn)) void probe_main(void){
     textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
     textline(158,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
     textline(170,"DO NOT REMOVE USB AFTER START",0xfd20,1);
+#ifdef ML_STANDARD_INSTALL
+    if(inspect_hw.jedec==0xb36014u){
+        textline(184,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
+        textline(196,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
+    }
+#endif
     if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
 #ifdef ML_STANDARD_INSTALL
     if(ml_device_arm_standard(install_state.allowed)){
@@ -749,3 +783,4 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
     __builtin_unreachable();
 }
+

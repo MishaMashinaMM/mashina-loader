@@ -7,18 +7,18 @@
 #include <stdint.h>
 #include "usb_storage_fat.h"
 
-#define ML_BROWSER_MAX 32u
 #define ML_BROWSER_NAME 256u
-#define ML_BROWSER_DIR_SECTORS 1024u
+#define ML_BROWSER_CACHE 12u /* RAM cache, not a directory/file limit */
 
 typedef struct {
-    uint32_t first,size;
+    uint32_t first,size,lba;
+    uint8_t slot;
     char name[ML_BROWSER_NAME]; /* full display name; non-ASCII shown as '?' */
     char alias[13];             /* unique 8.3 alias for disambiguation */
 } ml_browser_file;
 
 typedef enum {
-    ML_BROWSER_OK=0, ML_BROWSER_IO, ML_BROWSER_TOO_MANY, ML_BROWSER_AMBIGUOUS
+    ML_BROWSER_OK=0, ML_BROWSER_IO, ML_BROWSER_AMBIGUOUS, ML_BROWSER_CHANGED
 } ml_browser_rc;
 
 typedef struct {
@@ -81,58 +81,145 @@ static void ml_browser_alias(char out[13],const uint8_t *e){
     out[j]=0;
 }
 
-static ml_browser_rc ml_browser_scan(sqfat_t *fat,uint32_t c,ml_browser_file *files,
-                                      uint32_t cap,uint32_t *count){
-    ml_lfn v;ml_lfn_reset(&v);*count=0;
-    unsigned sectors=0;
-    if(cap>ML_BROWSER_MAX)cap=ML_BROWSER_MAX;
+/* Stream the whole directory with constant traversal memory. Brent cycle
+ * detection plus the actual volume cluster count bound replaces the former
+ * arbitrary 1024-sector cutoff. Retain LFN state across sector/cluster edges. */
+typedef ml_browser_rc (*ml_browser_visit)(void *,const ml_browser_file *);
+static ml_browser_rc ml_browser_walk(sqfat_t *fat,uint32_t c,ml_browser_visit visit,void *ctx){
+    ml_lfn v;ml_lfn_reset(&v);
+    uint32_t checkpoint=c,power=1u,span=0,clusters=0;
     while(sf_cluster(fat,c)){
+        if(++clusters>fat->max-1u)return ML_BROWSER_IO;
         for(uint32_t s=0;s<fat->spc;s++){
-            if(++sectors>ML_BROWSER_DIR_SECTORS||sf_read(fat,sf_lba(fat,c)+s))
-                return ML_BROWSER_IO;
+            uint32_t lba=sf_lba(fat,c)+s;
+            if(sf_read(fat,lba))return ML_BROWSER_IO;
             for(const uint8_t *e=fat->sec;e<fat->sec+512;e+=32){
                 if(!e[0])return ML_BROWSER_OK;
                 if(e[0]==0xe5){ml_lfn_reset(&v);continue;}
                 if(e[11]==15u){ml_lfn_feed(&v,e);continue;}
                 unsigned n=ml_lfn_length(&v,e);
-                /* Only visible ordinary files, including read-only/archive.
-                 * Skip directories, hidden/system files and volume labels. */
                 if(!(e[11]&0x1eu)&&ml_fwsc_suffix(&v,n)){
                     ml_browser_file item;
                     memset(&item,0,sizeof item);
                     item.first=((sf_le(e+20,2)<<16)|sf_le(e+26,2))&0x0fffffffu;
                     item.size=sf_le(e+28,4);
+                    item.lba=lba;item.slot=(uint8_t)((e-fat->sec)/32u);
                     for(unsigned i=0;i<n;i++){
                         unsigned x=ml_upper(v.chars[i]);
                         item.name[i]=(char)(x>126u?'?':x);
                     }
                     ml_browser_alias(item.alias,e);
-                    /* Corrupt/aliased directory entries must not present two
-                     * apparently independent candidate files. Invalid empty
-                     * files can be listed and then rejected on selection. */
-                    for(unsigned j=0;j<*count;j++)
-                        if(!memcmp(files[j].alias,item.alias,sizeof item.alias)||
-                           (item.first>=2u&&files[j].first==item.first))
-                            return ML_BROWSER_AMBIGUOUS;
-                    if(*count>=cap)return ML_BROWSER_TOO_MANY;
-                    unsigned k=0;
-                    while(k<*count){
-                        int diff=memcmp(files[k].name,item.name,sizeof item.name);
-                        if(diff>0||(!diff&&memcmp(files[k].alias,item.alias,sizeof item.alias)>0))break;
-                        k++;
-                    }
-                    for(unsigned j=(*count)++;j>k;j--)files[j]=files[j-1u];
-                    files[k]=item;
+                    ml_browser_rc rc=visit(ctx,&item);
+                    if(rc!=ML_BROWSER_OK)return rc;
                 }
                 ml_lfn_reset(&v);
             }
         }
         c=sf_next(fat,c);
         if(c>=0x0ffffff8u)return ML_BROWSER_OK;
+        if(c==checkpoint)return ML_BROWSER_IO;
+        if(++span==power){checkpoint=c;power*=2u;span=0;}
     }
     return ML_BROWSER_IO;
 }
-
+/* Full sort key, including physical entry position to break ties even when
+ * limited-font Unicode display names collide. Never resolve by display text. */
+static int ml_browser_cmp(const ml_browser_file *a,const ml_browser_file *b){
+    int d=memcmp(a->name,b->name,sizeof a->name);
+    if(d)return d;
+    d=memcmp(a->alias,b->alias,sizeof a->alias);
+    if(d)return d;
+    if(a->lba!=b->lba)return a->lba<b->lba?-1:1;
+    return (int)a->slot-(int)b->slot;
+}
+static int ml_browser_same(const ml_browser_file *a,const ml_browser_file *b){
+    return !ml_browser_cmp(a,b)&&a->first==b->first&&a->size==b->size;
+}
+typedef struct {
+    ml_browser_file files[ML_BROWSER_CACHE];
+    uint32_t total,base,used;
+} ml_browser_page;
+typedef struct {
+    ml_browser_page *page;
+    const ml_browser_file *anchor;
+    uint32_t eligible;
+    unsigned matched;
+    int reverse;
+} ml_browser_page_ctx;
+static ml_browser_rc ml_browser_page_visit(void *v,const ml_browser_file *item){
+    ml_browser_page_ctx *ctx=v;
+    ml_browser_page *p=ctx->page;
+    if(p->total==UINT32_MAX)return ML_BROWSER_IO;
+    p->total++;
+    if(ctx->anchor){
+        int cmp=ml_browser_cmp(item,ctx->anchor);
+        if(!cmp){
+            if(!ml_browser_same(item,ctx->anchor)||ctx->matched++)return ML_BROWSER_CHANGED;
+            return ML_BROWSER_OK;
+        }
+        if(ctx->reverse?cmp>0:cmp<0)return ML_BROWSER_OK;
+    }
+    ctx->eligible++;
+    unsigned k=0;
+    while(k<p->used){
+        int cmp=ml_browser_cmp(&p->files[k],item);
+        if(ctx->reverse?cmp<0:cmp>0)break;
+        k++;
+    }
+    if(k>=ML_BROWSER_CACHE)return ML_BROWSER_OK;
+    if(p->used<ML_BROWSER_CACHE)p->used++;
+    for(unsigned j=p->used-1u;j>k;j--)p->files[j]=p->files[j-1u];
+    p->files[k]=*item;
+    return ML_BROWSER_OK;
+}
+/* First/last page uses NULL anchor; next/previous uses the last/first
+ * retained entry. Each scan selects only the nearest cache-sized batch.
+ * Memory stays constant regardless of total file count. Pages are ascending. */
+static ml_browser_rc ml_browser_load(sqfat_t *fat,uint32_t root,ml_browser_page *page,
+                                    const ml_browser_file *anchor,int reverse){
+    ml_browser_file copy;
+    if(anchor){copy=*anchor;anchor=&copy;} /* anchor may point into old page */
+    page->base=page->used=page->total=0;
+    ml_browser_page_ctx ctx={page,anchor,0,0,reverse};
+    ml_browser_rc rc=ml_browser_walk(fat,root,ml_browser_page_visit,&ctx);
+    if(rc!=ML_BROWSER_OK)return rc;
+    if(anchor&&!ctx.matched)return ML_BROWSER_CHANGED;
+    page->base=reverse?ctx.eligible-page->used:page->total-ctx.eligible;
+    if(reverse)for(unsigned i=0;i<page->used/2u;i++){
+        ml_browser_file tmp=page->files[i];
+        page->files[i]=page->files[page->used-1u-i];page->files[page->used-1u-i]=tmp;
+    }
+    return ML_BROWSER_OK;
+}
+static int ml_browser_contains(const ml_browser_page *page,uint32_t rank){
+    return rank>=page->base&&rank-page->base<page->used;
+}
+typedef struct {
+    const ml_browser_file *selected;
+    uint32_t total;
+    unsigned matched;
+} ml_browser_validate_ctx;
+static ml_browser_rc ml_browser_validate_visit(void *v,const ml_browser_file *item){
+    ml_browser_validate_ctx *ctx=v;const ml_browser_file *selected=ctx->selected;
+    if(ctx->total==UINT32_MAX)return ML_BROWSER_IO;
+    ctx->total++;
+    if((item->lba==selected->lba&&item->slot==selected->slot)){
+        if(!ml_browser_same(item,selected)||ctx->matched++)return ML_BROWSER_CHANGED;
+    }else if(!memcmp(item->alias,selected->alias,sizeof item->alias)||
+             (item->first>=2u&&item->first==selected->first)){
+        return ML_BROWSER_AMBIGUOUS;
+    }
+    return ML_BROWSER_OK;
+}
+/* Before opening any chosen package, rescan across ALL pages to ensure
+ * its directory entry still matches and no competing FWSC shares its
+ * alias or first cluster (including names outside the retained cache). */
+static ml_browser_rc ml_browser_validate(sqfat_t *fat,uint32_t root,const ml_browser_file *selected,uint32_t total){
+    ml_browser_validate_ctx ctx={selected,0,0};
+    ml_browser_rc rc=ml_browser_walk(fat,root,ml_browser_validate_visit,&ctx);
+    if(rc!=ML_BROWSER_OK)return rc;
+    return ctx.matched==1u&&ctx.total==total?ML_BROWSER_OK:ML_BROWSER_CHANGED;
+}
 /* SELECT encoder 0: one detent is four transitions. Use the FM1
  * input HAL's quadrature direction (0x4182 clockwise), but discard
  * ambiguous two-state jumps rather than inventing motion. PLAY and
@@ -178,7 +265,8 @@ static ml_browser_event ml_browser_tick(ml_browser_keys *k,unsigned buttons,unsi
 /* Keep the selected row visible, moving the viewport only at an edge. */
 static uint32_t ml_browser_top(uint32_t top,uint32_t selected){
     if(selected<top)return selected;
-    if(selected>=top+ML_BROWSER_ROWS)return selected-ML_BROWSER_ROWS+1u;
+    if(selected-top>=ML_BROWSER_ROWS)return selected-ML_BROWSER_ROWS+1u;
     return top;
 }
 #endif
+
