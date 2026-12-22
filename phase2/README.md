@@ -11,3 +11,7 @@ No bootloader or installer binary is exported by this job. Success would be a si
 The pinned full candidate passed the upstream size and RAM checks (Actions run 51053886490): stage 0: 2,776 B; packed stage 1: 12,906 B; combined payload: 15,682 B; limit: 16,112 B; slack: 430 B. The 17,932-byte unpacked stage 1 also passed the upstream RAM bounds checks. See [the result](https://github.com/MishaMashinaMM/mashina-loader/actions/runs/51053886490). Next: [RAM-only hardware test](../docs/TESTING_PHASE2.md) with the same C bootstrap and exact-allowlisted, maximum-size companion fixture (not the resident candidate).
 
 The owner confirmed the expected max-size stage execution screen on physical FM1 (2026-12-22). The RAM bootstrap test passed; the permanent candidate has not been installed. See Phase 3a for read-only package inspection.
+
+## Phase 8 update
+
+The original P2 fixture result remains valid. `prepare.py upstream --installer` now measures the resident USB candidate that loads the actual FM1 APP1 installer at 0x01C30000, with the same 32 KiB transfer cap. The historical STG2 code remains available with no flag. No binary from the resident size job is distributed. See [Phase 8 test](../docs/TESTING_USB_CHAIN.md).

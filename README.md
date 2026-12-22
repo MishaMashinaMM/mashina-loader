@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 7b — native FWSC filename selection and the standard package-driven installer.** Successful on-device tests: RAM USB execution, stock-bootloader HYBRID reinstallation, HYBRID → MASHINA installation, and MASHINA project save/load after reboot. SUM-1 passed the read-only device check; its dedicated write test is discontinued. The P7a common engine passed host simulation and the FM1 cross-build. The P7b browser has passed host tests; physical validation of the new engine and browser is pending. Permanent cold-boot USB access is a separate milestone.
+**Current milestone: Phase 8 — launch the real standard installer directly from USB.** Successful on-device tests: RAM USB execution, stock-bootloader HYBRID reinstallation, HYBRID → MASHINA installation, and MASHINA project save/load after reboot. SUM-1 passed the read-only device check; its dedicated write test is discontinued. The P7a engine passed host simulation and the FM1 cross-build. P7b physically passed native filename selection, SUM-1 package/device compatibility and read-only dry run with no writes on the stock-bootloader FM1 (owner report). The P8 bootstrap is a new RAM-only handoff test; no permanent bootloader installation yet. Permanent cold-boot USB access is a separate milestone.
 
 ## Standard installer
 
@@ -14,8 +14,14 @@ The common installer derives its sector plan from the validated FM1 package, not
 - Preserve all sectors outside the package's allowed ranges; no inferred format, migration or extra reset. This mirrors standard desktop flashing rather than promising that arbitrary old project/sample data will work in the new firmware.
 - Protect the boot head and final per-unit reserve, require exact full-chip backup preflight and a separate physical write confirmation, read back all 256 sectors.
 
-The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. P7b reads original `.fwsc` filenames from `/FIRMWARE` on a FAT32 stick, without renaming. A short PLAY press/release advances the selection; holding PLAY until the screen changes selects the package. Without `LOADER/BEFORE.BIN`, it stops at a read-only `DRY RUN OK` if compatibility checks pass. For an actual experimental install, the exact full-chip USB backup and a separate two-second PLAY confirmation remain mandatory. On-stick backup creation, persistent USB bootstrap and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
+The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. P7b reads original `.fwsc` filenames from `/FIRMWARE` on a FAT32 stick, without renaming. A short PLAY press/release advances the selection; holding PLAY until the screen changes selects the package. Without `LOADER/BEFORE.BIN`, it stops at a read-only `DRY RUN OK` if compatibility checks pass. For an actual experimental install, the exact full-chip USB backup and a separate two-second PLAY confirmation remain mandatory. On-stick backup creation, persistent USB bootstrap hardware verification and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
 
+
+## Phase 8 — real installer from USB
+
+The USB stick now carries the actual installer in `LOADER/LOADER.BIN` (FM1 APP1 trailer, CRC16, at most 32 KiB), plus untouched firmware packages under `FIRMWARE/`. The same C USB transport that passed P2 loads this image directly to the tested RAM-app address 0x01C30000. A separate PC-started harness at 0x01C48000 checks its exact SHA-256 and launches it without another PC handoff prompt. The second stage is the standard P7b browser and installer, not a dummy fixture. No backup means dry run only. The resident candidate uses the same bounded USB read path and the APP1/board/CRC check, but is size-measured only, with no bootloader binary released. A CRC is corruption detection, not authentication: only use a trusted project LOADER.BIN on the stick.
+
+See [Phase 8 chain test](docs/TESTING_USB_CHAIN.md). Permanent bootloader changes remain gated on independent recovery and confirmed cold-boot behavior. Normal app boot and ROM download mode are retained in the resident design.
 
 ## Roadmap
 
@@ -82,7 +88,9 @@ P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980
 - `make phase7a-ram`: experimental standard RAM installer, artifact `mashina-loader-standard-FWSC-EXPERIMENTAL`. [Scope and safety](docs/TESTING_STANDARD.md).
 - `make phase7b-test`: native VFAT directory, long filename, and short/long PLAY event tests.
 - `make phase7b-ram`: standard RAM installer with original filename selection, artifact `mashina-loader-browser-FWSC-EXPERIMENTAL`. [Read-only hardware test procedure](docs/TESTING_BROWSER.md).
-- CI builds the P7b browser-equipped standard RAM installer only; earlier build targets remain for reproducing historical tests.
+- `make phase8-test`: loader image CRC/board/ABI, exact bounds and APP1 packaging checks.
+- `make phase8-ram`: matched USB bootstrap and actual `LOADER/LOADER.BIN` artifact, `mashina-loader-usb-chain-EXPERIMENTAL`.
+- The CI builds the matched Phase 8 RAM chain; earlier build targets remain for reproducibility. The independent size job measures the resident candidate but never publishes a flashable bootloader.
 
 - `make phase6b-test`: SUM-1 plan, exact write set and streaming release-checksum tests.
 - `make phase6b-ram`: experimental MASHINA → official SUM-1 v0.8.11 RAM installer.

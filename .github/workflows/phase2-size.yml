@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-name: Phase 2 — bootloader size (no flash artifact)
+name: Phase 8 — resident USB bootloader size (no flash artifact)
 on:
   push:
-    paths: ['phase2/**', '.github/workflows/phase2-size.yml', 'vendor/**', 'probe/reader.h']
+    paths: ['phase2/**', 'phase8/**', '.github/workflows/phase2-size.yml', 'vendor/**', 'probe/reader.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python3 phase2/prepare.py upstream
+          python3 phase2/prepare.py upstream --installer
           # Avoid stale baseline binaries and size results.
           rm -rf upstream/build/fm1
           set +e
@@ -84,6 +84,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phase2-size-report-NOT-FLASHABLE
+          name: phase8-size-report-NOT-FLASHABLE
           path: size-report/
           if-no-files-found: error

@@ -53,4 +53,20 @@ The RAM install engine uses the package's validated `flash.bin` extent and addre
 
 The browser scans the root FAT32 `/FIRMWARE` folder, validates VFAT long-name sequence, checksum and padding, and recognizes the complete case-insensitive `.fwsc` extension. A bounded list of up to 32 candidates is sorted by display name; each candidate retains the exact first cluster and byte length, plus its unique short alias. Unicode names remain selectable, with non-ASCII glyphs shown as question marks and the short alias as a second identifier. It refuses ambiguous entries and bounded traversal errors rather than guessing. PLAY short press/release advances; a long hold selects. Neither action permits flash writes. The selected file goes through the same metadata-driven engine as P7a. When the backup path is absent the unit performs the normal read-only package and physical compatibility comparison and displays DRY RUN OK with no write path. An invalid, mismatched or unreadable backup is an error, never a bypass. Only a fresh exact backed-up unit plus a separate physical confirmation can arm the existing writer.
 
-P7a cross-build passed. P7b is a RAM-only entry, not a persistent bootloader, and browser tests are host-only until hardware validation. See [P7b testing](TESTING_BROWSER.md). Next: integrate the actual second-stage installer with a recovery-capable resident USB bootstrap. Confirm independent recovery before persistent bootloader writes. No requirement for a dedicated hardware test of each musical firmware.
+P7a cross-build passed. P7b is a RAM-only entry, not a persistent bootloader. The owner reported successful native browser selection and read-only dry run of SUM-1 on physical FM1; no writes. See [P7b testing](TESTING_BROWSER.md). Next: integrate the actual second-stage installer with a recovery-capable resident USB bootstrap. Confirm independent recovery before persistent bootloader writes. No requirement for a dedicated hardware test of each musical firmware.
+
+## Phase 8: real USB-to-RAM handoff
+
+The small resident candidate now reads the actual second-stage installer directly to the proven RAM-app entry 0x01C30000 instead of the Phase 2 fixture's 0x01C28000. The flat APP1 image includes a board/ABI trailer and CRC16, capped at 32 KiB including its trailer. The P8 PC-started bootstrap exactly matches a companion image using SHA-256 before entering it; the eventual resident bootstrap uses the same C read path, with its own APP1 validation (not a cryptographic signature).
+
+| RAM range | Purpose |
+|---|---|
+| 0x01C02000..0x01C0A800 | Upstream resident bootloader code, data, stack; untouched by RAM app |
+| 0x01C20000..0x01C30000 | Existing ROM flash loader slots; not written by P8 chain |
+| 0x01C30000..0x01C38000 | Bounded APP1 file transfer (up to 32 KiB including trailer) |
+| 0x01C30000..0x01C48000 | Complete stage-2 linked image and BSS, checked by ELF tooling |
+| 0x01C48000..0x01C58000 | Temporary PC-started bootstrap harness; separate from APP1 image and BSS |
+| 0x01C78000..0x01C7C000 | The same RAM stacks already used on hardware |
+| 0x01C7FD80 onward | Boot/update retained region, untouched |
+
+The bootstrap closes USB before jumping. The app initializes its own BSS, stacks and hardware, remounts the existing stick and shows the P7b browser directly. It is non-returning and does not depend on the resident caller remaining live. A standard installer may touch only package-authorized application/resources after an exact same-unit backup and separate confirmation; no backup means dry run. The P8 RAM test deliberately omits the backup. The size workflow evaluates the complete compressed native m-bootloader candidate at the pinned baseline; it exports only logs and measurements. Cold-start USB behavior, independent recovery and physical bootloader installation are separate, unverified gates.

@@ -393,3 +393,43 @@ build/phase7b.elf: build/start.o build/phase7b-probe.o build/phase7a-fwsc.o buil
 build/phase7b-artifact/mashina-loader-browser-ram.bin: build/phase7b.elf
 	mkdir -p build/phase7b-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# Phase 8: execute the real installer directly from a trusted USB APP1 image.
+# The harness occupies separate RAM above the complete application slot;
+# no bootloader or firmware write occurs until the installer's own gates.
+.PHONY: phase8-test phase8-ram
+phase8-test: build/app-chain-test
+	./build/app-chain-test
+	python3 tests/test_app_wrap.py
+build/app-chain-test: tests/test_app_chain.c phase8/app_chain.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase8 tests/test_app_chain.c -o $@
+phase8-ram: build/phase8-artifact/mashina-loader-usb-bootstrap-ram.bin build/phase8-artifact/LOADER/LOADER.BIN
+	python3 tools/check_elf.py build/phase8-chain.elf build/phase8-artifact/mashina-loader-usb-bootstrap-ram.bin 0x01c48000 0x01c58000
+	python3 tools/check_elf.py build/phase8-app.elf build/phase8-app.raw 0x01c30000 0x01c48000
+	cp docs/TESTING_USB_CHAIN.md build/phase8-artifact/READ-ME-FIRST.md
+	(cd build/phase8-artifact && sha256sum mashina-loader-usb-bootstrap-ram.bin LOADER/LOADER.BIN > SHA256SUMS)
+build/phase8-app.o: probe/main.c probe/reader.h probe/browser.h phase3/fwsc.h phase3/device_read.h phase4/install.h phase7/standard.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -DML_FWSC_BROWSER=1 -DML_USB_APP_START=1 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase8-app.elf: build/start.o build/phase8-app.o build/phase7a-fwsc.o build/phase7a-device.o build/phase7a-install.o build/phase7a-standard.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase8-app.map -o $@ $(filter %.o,$^)
+build/phase8-app.raw: build/phase8-app.elf
+	$(OBJCOPY) -O binary -j .text $< $@
+build/phase8-app.stamp: build/phase8-app.raw tools/make_loader_app.py tools/check_elf.py
+	python3 tools/check_elf.py build/phase8-app.elf build/phase8-app.raw 0x01c30000 0x01c48000
+	python3 tools/make_loader_app.py build/phase8-app.raw build/phase8-artifact/LOADER/LOADER.BIN build/app_expected.h
+	touch $@
+build/phase8-artifact/LOADER/LOADER.BIN build/app_expected.h: build/phase8-app.stamp
+	@test -s $@
+build/phase8-usb.o: phase2/usb_bootstrap.c phase8/app_chain.h probe/reader.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Oz -flto=full -DML_USB_INSTALLER_BOOT=1 -c $< -o $@
+build/phase8-chain.o: probe/main.c phase8/app_chain.h phase4/sha256.h build/app_expected.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase8 -Iphase4 -DPHASE2_RAM=1 -DML_USB_APP_CHAIN=1 -c $< -o $@
+build/phase8-chain.elf: build/start.o build/phase8-chain.o build/phase8-usb.o build/phase4b-sha256.o build/libc.o probe/chain.ld
+	$(LD_FM1) --gc-sections -T probe/chain.ld -Map build/phase8-chain.map -o $@ $(filter %.o,$^)
+build/phase8-artifact/mashina-loader-usb-bootstrap-ram.bin: build/phase8-chain.elf
+	mkdir -p build/phase8-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Size experiment only. No flash API; read the proposed second-stage file.
+/* Shared USB bootstrap. No flash API; read the proposed second-stage file.
  * Transport and SIE wrappers are taken unchanged from the tested RAM probe. */
 #include <stdint.h>
 #include <stddef.h>
@@ -10,6 +10,16 @@ int memcmp(const void *,const void *,size_t);
 #include "fm1_sys.h"
 #include "fm1_usb.h"
 #include "reader.h"
+#ifdef ML_USB_INSTALLER_BOOT
+#include "../phase8/app_chain.h"
+#define USB_LOAD_AT ML_APP_ADDRESS
+#define USB_LOAD_MAX ML_APP_LIMIT
+#define USB_LOAD_MIN 16u
+#else
+#define USB_LOAD_AT 0x01c28000u
+#define USB_LOAD_MAX 0x8000u
+#define USB_LOAD_MIN 9u
+#endif
 static void probe_status(const char *s){(void)s;}
 /* SIE register subset from the Felucca USB driver. Each access is bounded. */
 enum {S_FADDR=0,S_POWER=1,S_INDEX=14,S_TXMAXP=16,S_CSR0=17,S_TXCSR1=17,S_RXMAXP=19,S_RXCSR1=20,S_COUNT0=22,S_RXCOUNT1=22};
@@ -43,9 +53,9 @@ uint32_t ml_usb_stage2(void) {
         if(!sf_mount(&fat) &&
            !probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size) &&
            !probe_find(&fat,folder,"LOADER  BIN",0,&first,&size) &&
-           size>8 && size<=0x8000u){
+           size>=USB_LOAD_MIN && size<=USB_LOAD_MAX){
             sqfat_file_t file={&fat,first,first,0,size};
-            if(!sf_file(&file,0,(uint8_t *)(uintptr_t)0x01c28000u,size) &&
+            if(!sf_file(&file,0,(uint8_t *)(uintptr_t)USB_LOAD_AT,size) &&
                sf_next(&fat,file.cluster)>=0x0ffffff8u && !sie_fault)
                 n=size;
         }

@@ -1,4 +1,4 @@
-name: MASHINA LOADER - standard installer
+name: MASHINA LOADER - USB bootstrap and standard installer
 on:
   push:
   pull_request:
@@ -25,16 +25,16 @@ jobs:
           test -x "$TC/bin/ld.lld" && test -x "$TC/bin/llvm-objcopy"
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
       - name: Portable package, geometry, recovery and historical regression tests
-        run: make phase3-test phase4-test phase4b-test phase5a-test phase5b-test phase6b-test phase7a-test phase7b-test
-      - name: Build standard FM1 RAM installer with native filename browser
+        run: make phase3-test phase4-test phase4b-test phase5a-test phase5b-test phase6b-test phase7a-test phase7b-test phase8-test
+      - name: Build USB bootstrap and actual standard loader from stick
         run: |
           set -o pipefail
-          make phase7b-ram 2>&1 | tee standard-build-log.txt
-          cp standard-build-log.txt build/phase7b-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase7b-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase7b-artifact -type f -iname '*.fwsc')"
+          make phase8-ram 2>&1 | tee chain-build-log.txt
+          cp chain-build-log.txt build/phase8-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase8-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase8-artifact -type f -iname '*.fwsc')"
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-loader-browser-FWSC-EXPERIMENTAL
-          path: build/phase7b-artifact/
+          name: mashina-loader-usb-chain-EXPERIMENTAL
+          path: build/phase8-artifact/
           if-no-files-found: error

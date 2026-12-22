@@ -10,6 +10,9 @@ int memcmp(const void *,const void *,size_t);
 #include "fm1_lcd_hw.h"
 #include "lcd.c"
 #include "reader.h"
+#if defined(ML_USB_APP_START) && !defined(ML_FWSC_BROWSER)
+#error "USB app start requires native browser"
+#endif
 #ifdef ML_FWSC_BROWSER
 #include "browser.h"
 #ifndef ML_STANDARD_INSTALL
@@ -17,7 +20,13 @@ int memcmp(const void *,const void *,size_t);
 #endif
 #endif
 #ifdef PHASE2_RAM
+#ifdef ML_USB_APP_CHAIN
+#include "app_chain.h"
+#include "app_expected.h"
+#include "sha256.h"
+#else
 #include "phase2_fixture_expected.h"
+#endif
 extern uint32_t ml_usb_stage2(void);
 #elif defined(PHASE3_RAM)
 #include "fwsc.h"
@@ -374,9 +383,15 @@ __attribute__((noreturn)) void probe_main(void){
     fm1_wdt_stop();fm1_time_init();fm1_usb_host_off();
     lcd_init();
 #ifdef PHASE2_RAM
+#ifdef ML_USB_APP_CHAIN
+    textline(8,"MASHINA BOOT P8",0xfd20,2);
+#else
     textline(8,"MASHINA LOADER P2",0xfd20,2);
+#endif
 #elif defined(PHASE3_RAM)
-#if defined(ML_FWSC_BROWSER)
+#if defined(ML_USB_APP_START)
+    textline(8,"MASHINA LOADER P8",0xfd20,2);
+#elif defined(ML_FWSC_BROWSER)
     textline(8,"MASHINA LOADER P7B",0xfd20,2);
 #elif defined(ML_STANDARD_INSTALL)
     textline(8,"MASHINA LOADER P7A",0xfd20,2);
@@ -404,7 +419,11 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#if defined(ML_STANDARD_INSTALL)
+#if defined(ML_USB_APP_CHAIN)
+    textline(32,"USB BOOTSTRAP - RAM TEST",0xfd20,1);
+#elif defined(ML_USB_APP_START)
+    textline(32,"STARTED FROM USB - EXPERIMENTAL",0x07e0,1);
+#elif defined(ML_STANDARD_INSTALL)
     textline(32,"STANDARD FWSC - EXPERIMENTAL",0xfd20,1);
 #elif defined(ML_SUM1_TRANSITION)
     textline(32,"EXPERIMENTAL - MASHINA TO SUM1",0xfd20,1);
@@ -419,9 +438,33 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
 #endif
+    key_init();
+#ifndef ML_USB_APP_START
     textline(64,"REMOVE PC USB CABLE",0xffff,1);textline(80,"ATTACH POWERED OTG AND STICK",0xffff,1);textline(96,"HOLD PLAY - 120 SEC LIMIT",0xffff,1);
-    key_init();if(!confirm_hold(30))result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
+    if(!confirm_hold(30))result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
+#else
+    /* Entered from the verified USB bootstrap: stick is already attached.
+     * No PC disconnect prompt. Browser still requires release before selection,
+     * and write confirmation is separately gated by the full backup. */
+    textline(64,"STARTING USB INSTALLER",0xffff,1);
+#endif
 #ifdef PHASE2_RAM
+#ifdef ML_USB_APP_CHAIN
+    probe_status("READING LOADER/LOADER.BIN");
+    uint32_t n=ml_usb_stage2();
+    const uint8_t *payload=(const uint8_t *)(uintptr_t)ML_APP_ADDRESS;
+    if(n!=expected_app_size)result("READ FAILED","MISSING OR WRONG SIZE LOADER.BIN",0);
+    if(!ml_app_valid(payload,n))result("READ FAILED","BAD APP1 TRAILER OR CRC",0);
+    uint8_t digest[32];ml_sha256(payload,n,digest);
+    if(memcmp(digest,expected_app_sha256,sizeof digest))
+        result("READ FAILED","LOADER SHA256 DOES NOT MATCH",0);
+    probe_status("USB LOADER VERIFIED");
+    fm1_delay_ms(300);
+    __asm__ volatile("csync\n\tssync" ::: "memory");
+    void (*volatile entry)(uint32_t)=(void (*)(uint32_t))(uintptr_t)payload;
+    entry(60);
+    result("LOADER RETURNED","POWER OFF / ON TO EXIT",0);
+#else
     probe_status("READING LOADER/LOADER.BIN");
     /* The very same C USB bootstrap linked into the measured candidate.
      * Its bounded read destination ends exactly where this RAM harness begins. */
@@ -443,6 +486,7 @@ __attribute__((noreturn)) void probe_main(void){
     uint32_t (*volatile entry)(uint32_t)=(uint32_t (*)(uint32_t))(uintptr_t)payload;
     if(entry(60)!=0x4d4c4f4bu)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
     result("USB STAGE2 OK","32768 BYTES VERIFIED AND RUN",1);
+#endif
 #elif defined(PHASE3_RAM)
 #ifdef PHASE4_INSTALL
     /* Initialize SPI before mounting USB; then prove simultaneous read
