@@ -50,7 +50,7 @@ static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){
     lcd_blit(0,y,240,h,rowpixels);lcd_sync();
 }
 static void probe_status(const char *s){textline(112,s,0xffff,1);}
-static void result(const char *s,const char *why,int ok){
+__attribute__((noreturn)) static void result(const char *s,const char *why,int ok){
     fm1_usb_host_off();
     lcd_fill(0,64,240,176,0);lcd_sync();
     textline(72,s,ok?0x07e0:0xf800,2);
@@ -97,7 +97,7 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
     do{tmp[j++]=(char)('0'+value%10u);value/=10u;}while(value&&j<sizeof tmp);
     while(j)out[i++]=tmp[--j];out[i]=0;
 }
-static void inspect_success(void){
+__attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"FWSC READ OK",0x07e0,2);
     char id[33];memcpy(id,inspect_info.identity,sizeof id);
@@ -174,7 +174,7 @@ __attribute__((noreturn)) void probe_main(void){
     int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
     if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
     sqfat_t fat={us_blocks,0,0,0,0,0,0,us_sec,read_sector,0};
-    uint32_t folder,size,first;
+    uint32_t folder=0,size=0,first=0;
     if(sf_mount(&fat))result("READ FAILED","FAT32 MOUNT FAILED",0);
     if(probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size)||
        probe_find(&fat,folder,"TEST    FWS",0,&first,&size))
