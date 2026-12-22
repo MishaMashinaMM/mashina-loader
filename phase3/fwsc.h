@@ -27,7 +27,8 @@ typedef enum {
     FWSC_OK,FWSC_IO,FWSC_SIZE,FWSC_PREFIX,FWSC_MODEL,FWSC_HEADER,
     FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER,
     FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC,
-    FWSC_DEVICE_IO,FWSC_DEVICE_GEOMETRY,FWSC_DEVICE_LAYOUT,FWSC_DEVICE_KEY
+    FWSC_DEVICE_IO,FWSC_DEVICE_GEOMETRY,FWSC_DEVICE_LAYOUT,FWSC_DEVICE_KEY,
+    FWSC_PLAN_PROFILE,FWSC_PLAN_NOT_PREPARED
 } fwsc_rc;
 fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,fwsc_info *info);
 /* Strict initial single-bank FM1 profile, not device compatibility. */
@@ -51,5 +52,23 @@ typedef struct {
 fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t capacity,uint16_t efuse_key,
                           const fwsc_app_info *package,uint32_t package_flash_size,
                           fwsc_device_info *out);
+/* Phase 4a diagnostic only. CRC32 comparisons are not write authorization.
+ * First known profile: same-family HYBRID, 143 package sectors, four reset
+ * sectors. All other bytes remain outside the proposed write set. */
+#define FWSC_PLAN_FIRST 0x4000u
+#define FWSC_PLAN_END 0x93000u
+#define FWSC_PLAN_SECTOR 4096u
+#define FWSC_PLAN_COUNT ((FWSC_PLAN_END-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR)
+#define FWSC_PLAN_RESET_COUNT 4u
+typedef struct {
+    uint32_t expected[FWSC_PLAN_COUNT];
+    uint32_t changed,matching,reset_nonblank;
+    uint16_t key;
+    uint8_t prepared,compared;
+} fwsc_plan;
+fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
+                          const fwsc_info *info,const fwsc_app_info *app,fwsc_plan *plan);
+fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *work,
+                          const fwsc_device_info *dev,fwsc_plan *plan);
 const char *fwsc_error(fwsc_rc rc);
 #endif

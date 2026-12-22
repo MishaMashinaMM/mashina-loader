@@ -137,3 +137,22 @@ build/phase3c-ram.elf: build/start.o build/phase3c-probe.o build/phase3-fwsc.o b
 build/phase3c-artifact/mashina-loader-phase3c-ram.bin: build/phase3c-ram.elf
 	mkdir -p build/phase3c-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+.PHONY: phase4-test phase4a-ram
+phase4-test: build/plan-test
+	python3 tests/test_plan.py ./build/plan-test
+build/plan-test: tests/test_plan.c phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase3 tests/test_plan.c phase3/fwsc.c -o $@
+phase4a-ram: build/phase4a-artifact/mashina-loader-phase4a-ram.bin
+	python3 tools/check_elf.py build/phase4a-ram.elf build/phase4a-artifact/mashina-loader-phase4a-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE4A.md build/phase4a-artifact/READ-ME-FIRST.md
+	(cd build/phase4a-artifact && sha256sum mashina-loader-phase4a-ram.bin > SHA256SUMS)
+build/phase4a-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -c $< -o $@
+build/phase4a-ram.elf: build/start.o build/phase4a-probe.o build/phase3-fwsc.o build/phase3-device.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase4a-ram.map -o $@ $(filter %.o,$^)
+build/phase4a-artifact/mashina-loader-phase4a-ram.bin: build/phase4a-ram.elf
+	mkdir -p build/phase4a-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

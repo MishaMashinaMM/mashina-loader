@@ -88,6 +88,9 @@ static fwsc_app_info inspect_app;
 #ifdef PHASE3_DEVICE
 static ml_device_hw inspect_hw;
 static fwsc_device_info inspect_device;
+#ifdef PHASE4_PLAN
+static fwsc_plan inspect_plan;
+#endif
 #endif
 #endif
 static uint8_t inspect_skip[512];
@@ -109,6 +112,18 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
 }
 __attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
+#ifdef PHASE4_PLAN
+    textline(66,"DRY RUN OK",0x07e0,2);
+    char planline[40];
+    decimal_line(planline,"APP SECTORS: ",FWSC_PLAN_COUNT);textline(92,planline,0xffff,1);
+    decimal_line(planline,"CHANGE: ",inspect_plan.changed);textline(104,planline,0xffff,1);
+    decimal_line(planline,"UNCHANGED: ",inspect_plan.matching);textline(116,planline,0xffff,1);
+    decimal_line(planline,"RESET SECTORS: ",FWSC_PLAN_RESET_COUNT);textline(128,planline,0xffff,1);
+    decimal_line(planline,"NONBLANK RESET: ",inspect_plan.reset_nonblank);textline(140,planline,0xffff,1);
+    textline(152,"HYBRID PROFILE MATCH",0x07e0,1);
+    textline(164,"NO FLASH WRITES",0xfd20,1);
+    textline(184,"POWER OFF / ON TO EXIT",0xffff,1);
+#else
 #ifdef PHASE3_DEVICE
     textline(66,"DEVICE MATCH OK",0x07e0,2);
 #elif defined(PHASE3_DEEP)
@@ -151,6 +166,7 @@ __attribute__((noreturn)) static void inspect_success(void){
     textline(156,"READ ONLY - NOT INSTALL READY",0xfd20,1);
     textline(174,"POWER OFF / ON TO EXIT",0xffff,1);
 #endif
+ #endif /* PHASE4_PLAN */
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
 #endif
@@ -182,7 +198,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#ifdef PHASE3_DEVICE
+#ifdef PHASE4_PLAN
+    textline(8,"MASHINA LOADER P4A",0xfd20,2);
+#elif defined(PHASE3_DEVICE)
     textline(8,"MASHINA LOADER P3C",0xfd20,2);
 #elif defined(PHASE3_DEEP)
     textline(8,"MASHINA LOADER P3B",0xfd20,2);
@@ -236,6 +254,11 @@ __attribute__((noreturn)) void probe_main(void){
     rc=fwsc_inspect_app(inspect_read_at,&file,size,&inspect_work,&inspect_info,&inspect_app);
     if(rc!=FWSC_OK)result("APP REJECTED",fwsc_error(rc),0);
 #endif
+#ifdef PHASE4_PLAN
+    probe_status("PREPARING SECTOR PLAN");
+    rc=fwsc_prepare_plan(inspect_read_at,&file,size,&inspect_work,&inspect_info,&inspect_app,&inspect_plan);
+    if(rc!=FWSC_OK)result("PLAN REJECTED",fwsc_error(rc),0);
+#endif
     if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
         result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
 #ifdef PHASE3_DEVICE
@@ -245,8 +268,13 @@ __attribute__((noreturn)) void probe_main(void){
     if(open_rc){ml_device_close();result("DEVICE REJECTED","NOR OR EFUSE READ FAILED",0);}
     rc=fwsc_check_device(ml_device_read,0,inspect_hw.capacity,inspect_hw.efuse_key,&inspect_app,
                          inspect_info.members[inspect_info.flash_index].size,&inspect_device);
+    if(rc!=FWSC_OK){ml_device_close();result("DEVICE REJECTED",fwsc_error(rc),0);}
+#ifdef PHASE4_PLAN
+    probe_status("COMPARING FLASH SECTORS");
+    rc=fwsc_compare_plan(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
+    if(rc!=FWSC_OK){ml_device_close();result("PLAN REJECTED",fwsc_error(rc),0);}
+#endif
     ml_device_close();
-    if(rc!=FWSC_OK)result("DEVICE REJECTED",fwsc_error(rc),0);
 #endif
     inspect_success();
 #else

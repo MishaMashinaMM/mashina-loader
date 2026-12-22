@@ -388,6 +388,84 @@ fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efus
     return FWSC_OK;
 }
 
+/* Independent of any SPI writer. Raw-sector CRC32 fingerprints provide
+ * diagnostics only (collisions possible); future installs must validate the
+ * actual input bytes and read back programmed bytes, not trust this plan.
+ * Profile derived from mashina-hybrid firmware/loader/ldr_core.c
+ * at 298ed5f6ebe5749d0d563409851d89b84bd987e1. */
+static const uint8_t hybrid_tag[32]="MASHINA-HYBRID-CLEAN-0001";
+static const uint32_t reset_sectors[FWSC_PLAN_RESET_COUNT]={0xd6000u,0xd7000u,0xfc000u,0xfd000u};
+static uint32_t plan_crc32(uint32_t crc,const uint8_t *b,uint32_t n){
+    while(n--){
+        crc^=*b++;
+        for(unsigned k=0;k<8;k++)crc=(crc>>1)^((crc&1u)?0xedb88320u:0u);
+    }
+    return crc;
+}
+fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
+                          const fwsc_info *info,const fwsc_app_info *app,fwsc_plan *p){
+    memset(p,0,sizeof *p);
+    if(size<4096u||size>FWSC_MAX_BYTES||info->prefix<20u||info->prefix>64u||
+       info->logical_size!=size-info->prefix||info->count>FWSC_MAX_MEMBERS||
+       info->flash_index>=info->count||app->base!=FWSC_PLAN_FIRST||
+       app->prct_end!=FWSC_PLAN_END||memcmp(app->layout_tag,hybrid_tag,32))
+        return FWSC_PLAN_PROFILE;
+    const fwsc_member *m=&info->members[info->flash_index];
+    if(m->size!=FWSC_PLAN_END||!within(m->offset,m->size,info->logical_size))
+        return FWSC_PLAN_PROFILE;
+    image v={read,ctx,w,info->prefix,size};
+    uint16_t full=0;
+    for(uint32_t sector=0;sector<m->size;sector+=FWSC_PLAN_SECTOR){
+        uint32_t sum=0xffffffffu;
+        for(uint32_t off=0;off<FWSC_PLAN_SECTOR;off+=sizeof w->block){
+            if(flash_read(&v,m,sector+off,w->block,sizeof w->block))return FWSC_IO;
+            full=crc16(full,w->block,sizeof w->block);
+            sum=plan_crc32(sum,w->block,sizeof w->block);
+            if(sector==FWSC_PLAN_FIRST&&!off){
+                uint8_t tag[32];memcpy(tag,w->block+0xe0,32);
+                enc_key(tag,32,(uint16_t)(app->package_key^(0xe0u>>2)));
+                if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
+            }
+        }
+        if(sector>=FWSC_PLAN_FIRST)p->expected[(sector-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR]=~sum;
+    }
+    if(full!=m->crc)return FWSC_FLASH_CRC;
+    uint8_t tail;
+    if(logical(&v,info->logical_size-1,&tail,1))return FWSC_IO;
+    p->key=app->package_key;p->prepared=1;
+    return FWSC_OK;
+}
+fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
+                          const fwsc_device_info *dev,fwsc_plan *p){
+    p->compared=0;p->changed=0;p->matching=0;p->reset_nonblank=0;
+    if(!p->prepared)return FWSC_PLAN_NOT_PREPARED;
+    if(dev->capacity!=FM_CAPACITY||dev->app_base!=FWSC_PLAN_FIRST||
+       dev->effective_key!=p->key||dev->config_key!=p->key)return FWSC_PLAN_PROFILE;
+    uint8_t tag[32];
+    if(read(ctx,FWSC_PLAN_FIRST+0xe0u,tag,32))return FWSC_DEVICE_IO;
+    enc_key(tag,32,(uint16_t)(p->key^(0xe0u>>2)));
+    if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
+    uint32_t changed=0,nonblank=0;
+    for(uint32_t i=0;i<FWSC_PLAN_COUNT;i++){
+        uint32_t sum=0xffffffffu;
+        for(uint32_t off=0;off<FWSC_PLAN_SECTOR;off+=sizeof w->block){
+            if(read(ctx,FWSC_PLAN_FIRST+i*FWSC_PLAN_SECTOR+off,w->block,sizeof w->block))return FWSC_DEVICE_IO;
+            sum=plan_crc32(sum,w->block,sizeof w->block);
+        }
+        if(~sum!=p->expected[i])changed++;
+    }
+    for(unsigned i=0;i<FWSC_PLAN_RESET_COUNT;i++){
+        int dirty=0;
+        for(uint32_t off=0;off<FWSC_PLAN_SECTOR;off+=sizeof w->block){
+            if(read(ctx,reset_sectors[i]+off,w->block,sizeof w->block))return FWSC_DEVICE_IO;
+            for(unsigned j=0;j<sizeof w->block;j++)if(w->block[j]!=0xff)dirty=1;
+        }
+        if(dirty)nonblank++;
+    }
+    p->changed=changed;p->matching=FWSC_PLAN_COUNT-changed;p->reset_nonblank=nonblank;p->compared=1;
+    return FWSC_OK;
+}
+
 const char *fwsc_error(fwsc_rc rc){
     switch(rc){
     case FWSC_OK:return "OUTER PACKAGE OK";
@@ -409,6 +487,8 @@ const char *fwsc_error(fwsc_rc rc){
     case FWSC_DEVICE_GEOMETRY:return "DEVICE GEOMETRY MISMATCH";
     case FWSC_DEVICE_LAYOUT:return "DEVICE BOOT LAYOUT UNSUPPORTED";
     case FWSC_DEVICE_KEY:return "DEVICE KEY MISMATCH OR INVALID";
+    case FWSC_PLAN_PROFILE:return "HYBRID PROFILE MISMATCH";
+    case FWSC_PLAN_NOT_PREPARED:return "PLAN NOT PREPARED";
     default:return "UNKNOWN READ ERROR";
     }
 }
