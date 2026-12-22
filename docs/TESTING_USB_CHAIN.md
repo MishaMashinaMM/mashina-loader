@@ -2,6 +2,8 @@
 
 P7b physically passed filename selection and a standard read-only dry run of SUM-1 on the stock-bootloader FM1. P8 tests the resident candidate's **actual** USB-to-RAM installer launch, not a fixture and not another firmware-specific installer. The bootloader itself is not programmed.
 
+**Physical result (2026-12-22, build 8ba3ead):** Owner reported successful USB installer execution, SELECT forward/backward, OCT buttons and PLAY selection leading to DRY RUN OK. Exact file count and normal reboot were not separately reported. This is a read-only result; no generic application flash has yet been tested. See [standard write test](TESTING_STANDARD_WRITE.md) for the next step.
+
 ## Preparation and test (no flash writes)
 
 1. From the successful [Actions run](https://github.com/MishaMashinaMM/mashina-loader/actions), download and extract **mashina-loader-usb-chain-EXPERIMENTAL**. It contains `mashina-loader-usb-bootstrap-ram.bin` and `LOADER/LOADER.BIN`. They must come from the same artifact; do not use the older P2 fixture or mix builds.
