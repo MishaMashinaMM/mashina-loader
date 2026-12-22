@@ -466,6 +466,20 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
     return FWSC_OK;
 }
 
+fwsc_rc fwsc_plan_sector(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
+                         const fwsc_info *info,const fwsc_plan *p,uint32_t addr,uint8_t *out){
+    if(!p->prepared||addr<FWSC_PLAN_FIRST||addr>=FWSC_PLAN_END||(addr&(FWSC_PLAN_SECTOR-1))||
+       size<4096||size>FWSC_MAX_BYTES||info->prefix<20||info->prefix>64||
+       info->logical_size!=size-info->prefix||info->count>FWSC_MAX_MEMBERS||
+       info->flash_index>=info->count)return FWSC_PLAN_PROFILE;
+    const fwsc_member *m=&info->members[info->flash_index];
+    if(m->size!=FWSC_PLAN_END||!within(m->offset,m->size,info->logical_size))return FWSC_PLAN_PROFILE;
+    image v={read,ctx,w,info->prefix,size};
+    if(flash_read(&v,m,addr,out,FWSC_PLAN_SECTOR))return FWSC_IO;
+    if(~plan_crc32(0xffffffffu,out,FWSC_PLAN_SECTOR)!=p->expected[(addr-FWSC_PLAN_FIRST)/FWSC_PLAN_SECTOR])
+        return FWSC_FLASH_CRC;
+    return FWSC_OK;
+}
 const char *fwsc_error(fwsc_rc rc){
     switch(rc){
     case FWSC_OK:return "OUTER PACKAGE OK";

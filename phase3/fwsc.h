@@ -70,5 +70,9 @@ fwsc_rc fwsc_prepare_plan(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w
                           const fwsc_info *info,const fwsc_app_info *app,fwsc_plan *plan);
 fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *work,
                           const fwsc_device_info *dev,fwsc_plan *plan);
+/* For an already validated, sealed plan only. Read one exact application
+ * sector and check its raw CRC32 against the initial package scan. */
+fwsc_rc fwsc_plan_sector(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
+                         const fwsc_info *info,const fwsc_plan *plan,uint32_t addr,uint8_t *out);
 const char *fwsc_error(fwsc_rc rc);
 #endif

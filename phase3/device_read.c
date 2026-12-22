@@ -3,7 +3,9 @@
  * Register sequence adapted from jvitkauskas/m-bootloader (MIT),
  * commit 6e6aeaa62cda3bcb8dc6487d684b00c6f480379f
  * rust/src/platform.rs and docs/SPEC.md §§3.4–3.5.
- * No flash erase/program/write-enable/status-write or eFuse burn path.
+ * Default build has no erase/program/write-enable path. Experimental
+ * separately-linked ML_DEVICE_WRITE adds bounded erase/program only;
+ * no status-write, unprotect or eFuse burn path in any build.
  * Attribution retained in phase3/UPSTREAM-MIT.txt.
  */
 #include "device_read.h"
@@ -21,6 +23,11 @@
 #define DMA_MUX R(0x13000u)
 static int fault,active;
 static uint32_t capacity;
+#ifdef ML_DEVICE_WRITE
+#include "install.h"
+static uint32_t write_jedec;
+static int armed;
+#endif
 static void sync(void){__asm__ volatile("csync" ::: "memory");}
 static int poll(volatile uint32_t *reg,uint32_t mask,int set){
     for(uint32_t n=0;n<3000000u;n++)if(!!(*reg&mask)==!!set)return 0;
@@ -66,6 +73,9 @@ static int efuse_key(uint16_t *out){
     *out=(uint16_t)(value>>8);return 0;
 }
 int ml_device_open(ml_device_hw *out){
+#ifdef ML_DEVICE_WRITE
+    armed=0;write_jedec=0;
+#endif
     fault=0;active=0;capacity=0;out->jedec=0;out->capacity=0;out->efuse_key=0;
     // All code and buffers are in RAM. Wait for inherited SFC to go idle.
     if(poll(&SFC_CON,1u<<31,0))return -1;
@@ -84,6 +94,9 @@ int ml_device_open(ml_device_hw *out){
     unsigned e=id&255u;out->jedec=id;
     if(e<16||e>24)return -1;
     capacity=1u<<e;out->capacity=capacity;
+#ifdef ML_DEVICE_WRITE
+    write_jedec=id;
+#endif
     return efuse_key(&out->efuse_key);
 }
 int ml_device_read(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
@@ -94,4 +107,60 @@ int ml_device_read(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
     for(uint32_t i=0;i<n&&!fault;i++)out[i]=spi_byte(0xff,1);
     cs(1);return fault?-1:0;
 }
-void ml_device_close(void){if(active){cs(1);SPI_CON=0;active=0;}capacity=0;}
+void ml_device_close(void){
+#ifdef ML_DEVICE_WRITE
+    armed=0;write_jedec=0;
+#endif
+    if(active){cs(1);SPI_CON=0;active=0;}capacity=0;
+}
+#ifdef ML_DEVICE_WRITE
+/* P4b only. Hardware protocol follows pinned upstream platform.rs.
+ * Refuse any protection bits rather than rewriting a status register. */
+static uint8_t status(uint8_t op){
+    select_single();spi_byte(op,0);uint8_t v=spi_byte(0xff,1);cs(1);return v;
+}
+int ml_device_check_write_ready(void){
+    if(!active||fault||write_jedec!=0x856014u||capacity!=ML_CAPACITY)return -1;
+    uint8_t a=status(0x05),b=status(0x35);
+    return fault||(a&0x7fu)||(b&0x40u)?-1:0;
+}
+int ml_device_arm(void){
+    armed=0;if(ml_device_check_write_ready())return -1;
+    armed=1;return 0;
+}
+void ml_device_disarm(void){armed=0;}
+static int write_enable(void){
+    if(!armed||ml_device_check_write_ready())return -1;
+    select_single();spi_byte(0x06,0);cs(1);
+    uint8_t a=status(0x05);
+    return fault||(a&0x7fu)!=2u?-1:0;
+}
+static void address24(uint32_t a){
+    spi_byte((uint8_t)(a>>16),0);spi_byte((uint8_t)(a>>8),0);spi_byte((uint8_t)a,0);
+}
+static int write_complete(void){
+    /* Bounded ~3 s busy timeout. WEL must clear when erase/program ends. */
+    for(unsigned i=0;i<30000u&&!fault;i++){
+        uint8_t a=status(0x05);
+        if(fault)break;
+        if(!(a&1u))return (a&2u)?-1:0;
+        fm1_delay_us(100);
+    }
+    fault=1;return -1;
+}
+int ml_device_erase(void *ctx,uint32_t a){
+    (void)ctx;
+    if(!ml_install_app(a)&&!ml_install_reset(a))return -1;
+    if(write_enable())return -1;
+    select_single();spi_byte(0x20,0);address24(a);cs(1);
+    return write_complete();
+}
+int ml_device_program(void *ctx,uint32_t a,const uint8_t *page){
+    (void)ctx;
+    if((a&(ML_PAGE-1))||!ml_install_app(a&~(ML_SECTOR-1))||!page)return -1;
+    if(write_enable())return -1;
+    select_single();spi_byte(0x02,0);address24(a);
+    for(unsigned i=0;i<ML_PAGE&&!fault;i++)spi_byte(page[i],0);
+    cs(1);return write_complete();
+}
+#endif

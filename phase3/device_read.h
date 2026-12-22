@@ -8,4 +8,13 @@ typedef struct {uint32_t jedec,capacity;uint16_t efuse_key;} ml_device_hw;
 int ml_device_open(ml_device_hw *out);
 int ml_device_read(void *ctx,uint32_t at,uint8_t *out,uint32_t n);
 void ml_device_close(void);
+#ifdef ML_DEVICE_WRITE
+/* Experimental, separately-linked write gate. No unprotect/status writes.
+ * Only the known 0x856014 chip and explicit HYBRID ranges are supported. */
+int ml_device_check_write_ready(void);
+int ml_device_arm(void);
+void ml_device_disarm(void);
+int ml_device_erase(void *ctx,uint32_t addr);
+int ml_device_program(void *ctx,uint32_t addr,const uint8_t *page);
+#endif
 #endif

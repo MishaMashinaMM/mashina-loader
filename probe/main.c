@@ -17,6 +17,9 @@ extern uint32_t ml_usb_stage2(void);
 #include "fwsc.h"
 #ifdef PHASE3_DEVICE
 #include "device_read.h"
+#ifdef PHASE4_INSTALL
+#include "install.h"
+#endif
 #endif
 #else
 #include "fixture_expected.h"
@@ -90,6 +93,9 @@ static ml_device_hw inspect_hw;
 static fwsc_device_info inspect_device;
 #ifdef PHASE4_PLAN
 static fwsc_plan inspect_plan;
+#ifdef PHASE4_INSTALL
+static ml_install install_state;
+#endif
 #endif
 #endif
 #endif
@@ -112,7 +118,16 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
 }
 __attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
-#ifdef PHASE4_PLAN
+#ifdef PHASE4_INSTALL
+    textline(66,"INSTALL OK",0x07e0,2);
+    char line[40];
+    decimal_line(line,"APP WRITTEN: ",install_state.app_written);textline(92,line,0xffff,1);
+    decimal_line(line,"RESET ERASED: ",install_state.reset_written);textline(104,line,0xffff,1);
+    decimal_line(line,"VERIFIED SECTORS: ",install_state.verified);textline(116,line,0xffff,1);
+    textline(140,"BOOT AND RESERVE UNCHANGED",0x07e0,1);
+    textline(152,"FULL BYTE READBACK OK",0x07e0,1);
+    textline(184,"REMOVE USB - POWER OFF / ON",0xffff,1);
+#elif defined(PHASE4_PLAN)
     textline(66,"DRY RUN OK",0x07e0,2);
     char planline[40];
     decimal_line(planline,"APP SECTORS: ",FWSC_PLAN_COUNT);textline(92,planline,0xffff,1);
@@ -184,12 +199,42 @@ static void key_init(void){
 }
 static void shift(uint16_t word){for(int i=15;i>=0;i--){pa_level(4,(word>>i)&1);pa_level(3,1);__asm__ volatile("csync" ::: "memory");pa_level(3,0);}pa_level(1,1);__asm__ volatile("csync" ::: "memory");pa_level(1,0);}
 static int play_down(void){shift(0xfbffu);fm1_delay_us(10);int down=!(PA(4)&(1u<<6));shift(0xffffu);return down;}
-static int confirmed(void){
+static int confirm_hold(unsigned hold_ticks){
     unsigned release=0,held=0;
     /* At most 120 seconds, release first, then hold PLAY for 300 ms. */
-    for(unsigned i=0;i<12000;i++){int down=play_down();if(release<10)release=down?0:release+1;else if(down){if(++held>=30)return 1;}else held=0;fm1_wdt_feed();fm1_delay_ms(10);}
+    for(unsigned i=0;i<12000;i++){int down=play_down();if(release<10)release=down?0:release+1;else if(down){if(++held>=hold_ticks)return 1;}else held=0;fm1_wdt_feed();fm1_delay_ms(10);}
     return 0;
 }
+#ifdef PHASE4_INSTALL
+typedef struct {sqfat_file_t *package,*before;} install_context;
+static int install_source(void *ctx,uint32_t addr,uint8_t *out){
+    install_context *c=ctx;
+    return fwsc_plan_sector(inspect_read_at,c->package,c->package->size,&inspect_work,&inspect_info,&inspect_plan,addr,out)!=FWSC_OK;
+}
+static int install_backup(void *ctx,uint32_t addr,uint8_t *out,uint32_t n){
+    install_context *c=ctx;return inspect_read_at(c->before,addr,out,n);
+}
+static int install_end(sqfat_file_t *file){
+    uint8_t last;
+    if(file->pos!=file->size&&inspect_read_at(file,file->size-1,&last,1))return -1;
+    return file->pos!=file->size||sf_next(file->fat,file->cluster)<0x0ffffff8u||sie_fault;
+}
+static void install_progress(void *ctx,uint32_t addr){
+    (void)ctx;char line[40];decimal_line(line,"WRITING SECTOR: ",addr/ML_SECTOR);
+    textline(112,line,0xffff,1);
+}
+__attribute__((noreturn)) static void install_failed(const char *why){
+    ml_device_disarm();ml_device_close();fm1_usb_host_off();
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"INSTALL STOPPED",0xf800,2);
+    textline(92,why,0xffff,1);
+    char line[40];decimal_line(line,"SECTOR: ",install_state.at/ML_SECTOR);textline(104,line,0xffff,1);
+    textline(128,"FLASH MAY BE INCOMPLETE",0xfd20,1);
+    textline(144,"DO NOT BOOT NORMALLY",0xfd20,1);
+    textline(164,"USE PC DOWNLOAD RECOVERY",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+#endif
 extern uint32_t _bss_start[],_bss_end[];
 __attribute__((noreturn)) void probe_main(void){
     fm1_core1_stop();for(uint32_t *p=_bss_start;p<_bss_end;p++)*p=0;
@@ -198,7 +243,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#ifdef PHASE4_PLAN
+#ifdef PHASE4_INSTALL
+    textline(8,"MASHINA LOADER P4B",0xfd20,2);
+#elif defined(PHASE4_PLAN)
     textline(8,"MASHINA LOADER P4A",0xfd20,2);
 #elif defined(PHASE3_DEVICE)
     textline(8,"MASHINA LOADER P3C",0xfd20,2);
@@ -210,9 +257,13 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
+#ifdef PHASE4_INSTALL
+    textline(32,"EXPERIMENTAL - INSTALL TEST",0xfd20,1);
+#else
     textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
+#endif
     textline(64,"REMOVE PC USB CABLE",0xffff,1);textline(80,"ATTACH POWERED OTG AND STICK",0xffff,1);textline(96,"HOLD PLAY - 120 SEC LIMIT",0xffff,1);
-    key_init();if(!confirmed())result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
+    key_init();if(!confirm_hold(30))result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
 #ifdef PHASE2_RAM
     probe_status("READING LOADER/LOADER.BIN");
     /* The very same C USB bootstrap linked into the measured candidate.
@@ -236,6 +287,15 @@ __attribute__((noreturn)) void probe_main(void){
     if(entry(60)!=0x4d4c4f4bu)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
     result("USB STAGE2 OK","32768 BYTES VERIFIED AND RUN",1);
 #elif defined(PHASE3_RAM)
+#ifdef PHASE4_INSTALL
+    /* Initialize SPI before mounting USB; then prove simultaneous read
+     * compatibility with the complete actual backup before write arming. */
+    probe_status("CHECKING DEVICE FLASH");
+    if(ml_device_open(&inspect_hw)||inspect_hw.jedec!=0x856014u||
+       inspect_hw.capacity!=ML_CAPACITY){
+        ml_device_close();result("DEVICE REJECTED","UNSUPPORTED NOR OR EFUSE",0);
+    }
+#endif
     probe_status("USB HOST START");
     int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
     if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
@@ -261,7 +321,52 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
     if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
         result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
-#ifdef PHASE3_DEVICE
+#ifdef PHASE4_INSTALL
+    uint32_t before_first=0,before_size=0;
+    if(probe_find(&fat,folder,"BEFORE  BIN",0,&before_first,&before_size)||before_size!=ML_CAPACITY)
+        result("BACKUP REQUIRED","LOADER/BEFORE.BIN - 1 MIB",0);
+    sqfat_file_t before={&fat,before_first,before_first,0,before_size};
+    probe_status("CHECKING DEVICE AND KEY");
+    rc=fwsc_check_device(ml_device_read,0,inspect_hw.capacity,inspect_hw.efuse_key,&inspect_app,
+                         inspect_info.members[inspect_info.flash_index].size,&inspect_device);
+    if(rc!=FWSC_OK){ml_device_close();result("DEVICE REJECTED",fwsc_error(rc),0);}
+    rc=fwsc_compare_plan(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
+    if(rc!=FWSC_OK){ml_device_close();result("PLAN REJECTED",fwsc_error(rc),0);}
+    install_context ictx={&file,&before};
+    ml_install_io io={&ictx,install_source,install_backup,ml_device_read,ml_device_erase,ml_device_program,install_progress};
+    probe_status("CHECKING FULL BACKUP");
+    ml_install_rc ir=ml_install_prepare(&io,&install_state);
+    if(ir!=ML_INSTALL_OK){ml_device_close();result("PREFLIGHT FAILED",ml_install_error(ir),0);}
+    if(install_end(&file)||install_end(&before)){ml_device_close();result("PREFLIGHT FAILED","BAD FILE CLUSTER CHAIN",0);}
+    if(install_state.changed!=inspect_plan.changed||install_state.reset_nonblank!=inspect_plan.reset_nonblank||
+       ml_device_check_write_ready()){
+        ml_device_close();result("PREFLIGHT FAILED","FLASH STATE OR PROTECTION",0);
+    }
+    /* No write-enable/erase/program before this separate physical hold.
+     * The original first PLAY hold is never sufficient. */
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"BACKUP MATCH OK",0x07e0,2);
+    char line[40];
+    decimal_line(line,"APP TO WRITE: ",install_state.changed);textline(90,line,0xffff,1);
+    decimal_line(line,"RESET TO ERASE: ",install_state.reset_nonblank);textline(102,line,0xffff,1);
+    textline(120,"CLEAN INSTALL - LOSES DATA",0xfd20,1);
+    textline(136,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
+    textline(152,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
+    textline(170,"DO NOT REMOVE USB AFTER START",0xfd20,1);
+    if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
+    if(ml_device_arm()){ml_device_close();result("PREFLIGHT FAILED","FLASH NOT WRITE READY",0);}
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"INSTALLING",0xfd20,2);
+    textline(88,"DO NOT POWER OFF OR UNPLUG",0xfd20,1);
+    ir=ml_install_execute(&io,&install_state);
+    ml_device_disarm();
+    if(ir!=ML_INSTALL_OK)install_failed(ml_install_error(ir));
+    probe_status("VERIFYING ALL 256 SECTORS");
+    ir=ml_install_verify(&io,&install_state);
+    if(ir!=ML_INSTALL_OK)install_failed(ml_install_error(ir));
+    if(install_end(&file)||install_end(&before))install_failed("BAD FINAL FILE CHAIN");
+    ml_device_close();
+#elif defined(PHASE3_DEVICE)
     // The stick is fully checked; stop USB host before touching SPI0.
     fm1_usb_host_off();probe_status("CHECKING DEVICE FLASH AND KEY");
     int open_rc=ml_device_open(&inspect_hw);

@@ -23,7 +23,7 @@ Before the first write, save a private, verified full per-device flash backup wi
 
 ## Physical test result
 
-Phase 4a passed on the HYBRID test FM1: `DRY RUN OK`, 143 package sectors (127 different CRC32 fingerprints and 16 matching), four reset sectors (four nonblank), `HYBRID PROFILE MATCH`, `NO FLASH WRITES`. Post-test normal firmware restart and a verified recovery backup are still to be confirmed.
+Phase 4a passed on the HYBRID test FM1: `DRY RUN OK`, 143 package sectors (127 different CRC32 fingerprints and 16 matching), four reset sectors (four nonblank), `HYBRID PROFILE MATCH`, `NO FLASH WRITES`. A full recovery backup was subsequently reported saved by M-Flasher 0.13.0 after a chip-side CRC32 match, with app OK and stock bootloader. P4b separately requires the exact full backup to match the physical flash before erasing.
 
 ## Pre-write backup gate (M-Flasher 0.13.0)
 

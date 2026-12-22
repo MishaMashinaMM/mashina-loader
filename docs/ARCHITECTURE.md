@@ -18,7 +18,7 @@ Use M-Flasher's `run-ram` developer function in the mask-ROM download mode, not 
 | `0x01C7A000..0x01C7C000` | supervisor stack reserve towards top |
 | `0x01C7FD80` and above | retained boot mailbox, left untouched by probe |
 
-Phase 1 link budget is not a bootloader size result. No claim of cold-boot USB enumeration until physically tested. The current project deliberately includes no flash transport/erase/program source.
+Phase 1 link budget is not a bootloader size result. No claim of cold-boot USB enumeration until physically tested. The first probe deliberately contains no flash erase/program code. P4b adds a separate experimental write-enabled RAM target; the earlier probes remain read-only.
 
 ## Next: bootloader integration and size gate
 
@@ -26,10 +26,12 @@ m-bootloader has a compressed boot image in `[0x0000, 0x4000)` and documented 16
 
 A second-stage program can be larger because it loads into RAM from USB; the bootloader should read only the stage file, validate board-specific header, size and integrity before its entry, and report errors without erasing anything. A checksum detects corruption, not trust; stage 2 must come from a trusted project release and ideally be authenticated in the later production design. The RAM-only probe's exact allowlist is deliberately stricter than future stage-2 policy.
 
-## Package and write safety (later, not implemented)
+## Package and write safety (P4b experimental, broader support later)
 
 - Parse `.fwsc` physical identity markers and embedded logical UFW directory; strict lengths, offsets and arithmetic checks; check model, flash capacity/chip, key compatibility and full package integrity before erasing.
 - Do not execute an updater embedded in the package. Use trusted common installer code to install the validated application; preserve boot head and unit reservation. Different firmware packages may have different layout regions; don't assume MASHINA's fixed application end is universal. Require an explicit supported layout policy for each confirmed package family.
 - A bootloader and key/calibration identity must survive a failed install. A full device dump is distinct from a synth project/sample backup. Require independently verified device-specific flash dumps and a known recovery path before any bootloader write; leave the other FM1 unchanged.
 - Erase/program only allowed aligned sectors, validate each readback; design interrupted installs so the bootloader still starts and can recover (including if the app is incomplete). Reject arbitrary raw flash images, other board targets and packages requiring boot head replacement until deliberately supported.
 - Keep REC/ROM download entry available even with no USB stick, no application or a damaged one. Recovery and normal boot must be tested before publishing a flashable build.
+
+Phase 4b gates the first same-family HYBRID install on an exact full flash comparison with a verified backup on USB, the supported JEDEC chip, and a second physical confirmation. Source sectors are checked against the original CRC32 plan and SHA-256 seals of the intended bytes. The installer verifies every erased and programmed sector and finally all 256 sectors, including untouched ranges, without modifying the boot head or factory reserve. The stock recovery path is retained; actual interrupted-write recovery remains to be demonstrated. See [P4b](TESTING_PHASE4B.md).

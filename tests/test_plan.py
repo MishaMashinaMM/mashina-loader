@@ -30,6 +30,7 @@ def main():
         wrong=device.copy();wrong[0x40ff]^=1
         run('exact target tag required',package,wrong,'ok','HYBRID PROFILE MISMATCH')
         run('corrupted package after validation',package,device,'mutate','FLASH.BIN CRC FAILED')
+        run('changed source sector after plan',package,device,'mutate_sector','FLASH.BIN CRC FAILED')
         run('app read failure',package,device,'io','DEVICE FLASH READ FAILED')
         run('reset read failure',package,device,'reset_io','DEVICE FLASH READ FAILED')
         run('unprepared plan',package,device,'unprepared','PLAN NOT PREPARED')
@@ -42,5 +43,5 @@ def main():
             return data
         app.make_flash=bad_tag
         run('exact package tag required',app.package('ok'),device,'ok','HYBRID PROFILE MISMATCH')
-    print('All 9 installation dry-run tests passed')
+    print('All 10 installation dry-run tests passed')
 if __name__=='__main__':main()

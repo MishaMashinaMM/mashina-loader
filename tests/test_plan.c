@@ -46,6 +46,21 @@ int main(int argc,char **argv){
         goto fail;
     }
     if(!plan.prepared||!plan.compared)return 3;
+    uint8_t sector[FWSC_PLAN_SECTOR];
+    if(!strcmp(argv[3],"mutate_sector")){
+        uint32_t at=info.prefix+info.members[info.flash_index].offset+0x80000u;
+        if(fseek(pkg.f,(long)at,SEEK_SET))return 2;
+        int old=fgetc(pkg.f);
+        if(old==EOF||fseek(pkg.f,(long)at,SEEK_SET)||fputc(old^1,pkg.f)==EOF||fflush(pkg.f))return 2;
+        rc=fwsc_plan_sector(read_at,&pkg,pkg.size,&w,&info,&plan,0x80000u,sector);
+        if(rc)goto fail;
+        return 3;
+    }
+    for(uint32_t a=FWSC_PLAN_FIRST;a<FWSC_PLAN_END;a+=FWSC_PLAN_SECTOR)
+        if(fwsc_plan_sector(read_at,&pkg,pkg.size,&w,&info,&plan,a,sector)!=FWSC_OK)return 3;
+    if(fwsc_plan_sector(read_at,&pkg,pkg.size,&w,&info,&plan,0,sector)==FWSC_OK||
+       fwsc_plan_sector(read_at,&pkg,pkg.size,&w,&info,&plan,FWSC_PLAN_END,sector)==FWSC_OK||
+       fwsc_plan_sector(read_at,&pkg,pkg.size,&w,&info,&plan,FWSC_PLAN_FIRST+1,sector)==FWSC_OK)return 3;
     printf("DRY RUN OK: %u %u %u\n",(unsigned)plan.changed,(unsigned)plan.matching,(unsigned)plan.reset_nonblank);
     printf("CRC32 %08x %08x\n",(unsigned)plan.expected[0],(unsigned)plan.expected[FWSC_PLAN_COUNT-1]);
     fclose(pkg.f);fclose(dev.f);return 0;

@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed; verified backup/recovery gate pending.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe, no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b experimental controlled installer pending hardware test.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately labelled Phase 4b artifact is write-enabled), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -38,10 +38,16 @@ P3b passed on a real FM1. P3c extends the read-only test to the actual JEDEC cap
 
 The first plan is deliberately limited to the known HYBRID clean-install layout on both package and target. It checks raw sector CRC32 fingerprints for 143 application sectors and counts nonblank sectors in the four documented reset locations. The boot head and device-specific reserve are excluded. CRC matches are diagnostic, not installation authorization. No flash writes. Hardware test passed: 143 sectors checked (127 different fingerprints, 16 matching), all four reset sectors nonblank, HYBRID profile matched. This is not write authorization. See [Phase 4a hardware test](docs/TESTING_PHASE4A.md).
 
+## Phase 4b — experimental controlled HYBRID installation
+
+The first write-enabled RAM installer is limited to the tested JEDEC 856014 / HYBRID profile and requires a byte-exact full per-unit backup on the stick, a full preflight and a separate second PLAY hold. It writes only the known HYBRID app/reset sectors and verifies all 256 physical flash sectors against the package or backup. This is experimental; power interruption may need PC recovery. No bootloader modification. [Phase 4b test instructions](docs/TESTING_PHASE4B.md).
+
 ## Build and test
 
 - `make test`: host-side read-only FAT32 tests (ASan/UBSan).
 - `make cross TOOLCHAIN=/path/to/pi32v2-llvm`: real FM1 RAM probe + matching fixture, with ELF RAM bounds checks. The pinned cross-toolchain is configured in GitHub Actions.
+- `make phase4b-test`: simulated NOR controlled-install tests.
+- `make phase4b-ram TOOLCHAIN=/path/to/pi32v2-llvm`: experimental write-enabled RAM artifact, **not** for general use.
 - `make phase4-test`: host-side read-only dry-run plan tests.
 - `make phase4a-ram TOOLCHAIN=/path/to/pi32v2-llvm`: RAM-only sector plan, artifact `mashina-loader-phase4a-RAM-ONLY`.
 - `make phase3-test`: portable FWSC inspector synthetic outer and deep application tests.
