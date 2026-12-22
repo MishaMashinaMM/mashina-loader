@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 1, RAM-only proof of concept.** This repository does not yet contain a flashable bootloader or universal firmware installer. No flash erase/program code is linked into the initial probe, no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion 2 KiB build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 1 hardware pass; Phase 2 size experiment underway.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe, no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion 2 KiB build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -15,6 +15,12 @@ A standalone firmware-selection and recovery system for M-VAVE FM1. The target i
 | 5 | Menu, third-party compatibility matrix, optional backup/restore | Physical testing firmware switches and interrupted writes |
 
 No modification to any existing MASHINA firmware is required for the final bootloader design. Support for non-MASHINA firmware is a goal, not a blanket guarantee: only tested compatible packages may be installed. The original FM1 factory bootloader cannot by itself provide a USB-stick boot menu; a separate resident bootloader is required for firmware-independent access.
+
+## Hardware test result
+
+Phase 1 passed on a real FM1 running MASHINA HYBRID: the screen reported `USB RAM EXEC OK`, and the original firmware booted and worked after a power-cycle. This confirms the exact stage fixture path, not a persistent USB bootloader or firmware installation.
+
+Phase 2 uses a pinned m-bootloader baseline and an FM1-only USB replacement for the SD entry. A separate Actions job measures the complete compressed boot payload against the original limit; it publishes only size reports and logs, never bootloader binaries. The candidate is not authorized for flashing.
 
 ## Build and test
 

@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Phase 2 — bootloader size (no flash artifact)
+on:
+  push:
+    paths: ['phase2/**', '.github/workflows/phase2-size.yml', 'vendor/**', 'probe/reader.h']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  size:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jvitkauskas/m-bootloader
+          ref: 6e6aeaa62cda3bcb8dc6487d684b00c6f480379f
+          path: upstream
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Set up the pi32v2 LLVM toolchain (checks the release's SHA256SUMS)
+        id: toolchain
+        uses: jvitkauskas/pi32v2-isa/.github/actions/setup-pi32v2@66ac37bb2ae40e5dbbd5588a6a7c2d7baf829d7f
+        with:
+          version: pi32v2-23.1.7-2
+      - name: Point the build at the toolchain
+        shell: bash
+        run: echo "TOOLCHAIN=${{ steps.toolchain.outputs.path }}" >> "$GITHUB_ENV"
+      - name: Set up the pi32v2 Rust compiler, built on the toolchain's LLVM (checks the package's SHA-256)
+        shell: bash
+        env:
+          RELEASE: pi32v2-1.100.0-1
+          SHA256: efc89e3cd13b38a22d6698b3d965c0a754bda31c0299afc9b4d73f0a73595690
+        run: |
+          name=pi32v2-rust-${RELEASE#pi32v2-}-linux-x64
+          cd "$RUNNER_TEMP"
+          curl -fsSLo "$name.tar.xz" "https://github.com/jvitkauskas/pi32v2-rust/releases/download/$RELEASE/$name.tar.xz"
+          echo "$SHA256  $name.tar.xz" | sha256sum -c
+          tar -xJf "$name.tar.xz"
+          "$name/bin/rustc" -vV
+          echo "PI32V2_RUST=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+      - name: Install the Upkr packer, at a fixed commit
+        shell: bash
+        run: |
+          cargo install --locked --git https://github.com/exoticorn/upkr --rev a9e56d9d50d1f64cab7590f2c584a12b173e7715 --root "$RUNNER_TEMP/upkr" upkr
+          echo "UPKR=$RUNNER_TEMP/upkr/bin/upkr" >> "$GITHUB_ENV"
+      - name: Measure pinned baseline
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p size-report
+          make -C upstream -j2 build/fm1/payload.bin 2>&1 | tee size-report/baseline.log
+          cp upstream/build/fm1/size.json size-report/baseline.json
+          cat size-report/baseline.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure full USB replacement
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 phase2/prepare.py upstream
+          # Avoid stale baseline binaries and size results.
+          rm -rf upstream/build/fm1
+          set +e
+          make -C upstream -j2 build/fm1/payload.bin 2>&1 | tee size-report/candidate.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if test -f upstream/build/fm1/size.json; then
+            cp upstream/build/fm1/size.json size-report/candidate.json
+            cat size-report/candidate.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for part in stage0.bin stage1.bin stage1.pack; do
+            if test -f "upstream/build/fm1/$part"; then
+              wc -c "upstream/build/fm1/$part" | tee -a size-report/parts.txt
+            fi
+          done
+          echo "candidate build exit code: $rc" | tee -a size-report/parts.txt
+          cat size-report/parts.txt >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload metrics and logs ONLY
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase2-size-report-NOT-FLASHABLE
+          path: size-report/
+          if-no-files-found: error

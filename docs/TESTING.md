@@ -19,8 +19,13 @@
    ```
 
    Do not add `--call` or `--read`. The probe does not return to the ROM USB service; a warning that the jump could not be confirmed can be normal. The FM1 display is the result. If nothing appears, stop, disconnect and power-cycle the FM1 (normal firmware should return). Do not install anything to troubleshoot this test.
-4. When the screen prompts, unplug the computer's cable, connect the powered OTG stick, then hold **PLAY** for about a second. USB host mode is not enabled until this physical confirmation. Do not have the PC USB connection and powered OTG connection connected simultaneously.
-5. Expected final screen is `USB RAM EXEC OK` / `2048 BYTES VERIFIED AND RUN` in green. If USB error, read failed, or a blank/frozen screen, take a photo or note the exact screen. USB host enumeration from ROM/RAM, display setup and key scanning have not yet been tested on physical hardware.
+4. **You have up to 120 seconds to confirm PLAY before the test cancels.** When the screen prompts, unplug the computer's cable, connect the powered OTG stick, then hold **PLAY** for about a second. USB host mode is not enabled until this physical confirmation. Do not have the PC USB connection and powered OTG connection connected simultaneously.
+5. Expected final screen is `USB RAM EXEC OK` / `2048 BYTES VERIFIED AND RUN` in green. If USB error, read failed, or a blank/frozen screen, take a photo or note the exact screen. USB host enumeration from ROM/RAM, display setup and key scanning passed on the MASHINA HYBRID test unit.
 6. Unplug the stick, switch FM1 off, then switch it on again. Confirm that the same original firmware still boots and works. No firmware or projects should have changed.
 
 Optional negative test after the successful pass: use a copy of the fixture with one byte changed; repeat and confirm `READ FAILED / FIXTURE BYTES DO NOT MATCH`. Never use an arbitrary executable file as the fixture. A different-size fixture is rejected earlier. This is a deliberately nonpersistent test only.
+
+## Recorded hardware result
+
+- MASHINA HYBRID FM1: `USB RAM EXEC OK`; original firmware resumed and worked after a power-cycle (reported by device owner, 2026-12-22).
+- An earlier attempt reached the confirmation timeout; restart and repeat promptly. No flash write was attempted.
