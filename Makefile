@@ -217,3 +217,20 @@ build/phase4c.elf: build/start.o build/phase4c-probe.o build/phase3-fwsc.o build
 build/phase4c-artifact/mashina-loader-phase4c-one-sector-ram.bin: build/phase4c.elf
 	mkdir -p build/phase4c-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# P4d: explicitly named, experimental HYBRID-only full app install, never a
+# permanent bootloader image. The driver used in the compile-only writer is
+# independently range checked; no ML_DEVICE_ONE_SECTOR for this target.
+.PHONY: phase4d-ram
+phase4d-ram: build/phase4d-artifact/mashina-loader-phase4d-hybrid-install-ram.bin
+	python3 tools/check_elf.py build/phase4d.elf build/phase4d-artifact/mashina-loader-phase4d-hybrid-install-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE4D.md build/phase4d-artifact/READ-ME-FIRST.md
+	(cd build/phase4d-artifact && sha256sum mashina-loader-phase4d-hybrid-install-ram.bin > SHA256SUMS)
+build/phase4d-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h phase4/install.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase4d.elf: build/start.o build/phase4d-probe.o build/phase3-fwsc.o build/phase4b-device.o build/phase4b-install.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase4d.map -o $@ $(filter %.o,$^)
+build/phase4d-artifact/mashina-loader-phase4d-hybrid-install-ram.bin: build/phase4d.elf
+	mkdir -p build/phase4d-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

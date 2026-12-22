@@ -43,6 +43,11 @@ static ml_install_rc replace(const ml_install_io *io,ml_install *s,uint32_t a){
     else return ML_INSTALL_STATE;
     if(!seal_matches(s,a))return ML_INSTALL_CHANGED_SOURCE;
     if(io->flash(io->ctx,a,s->readback,ML_SECTOR))return ML_INSTALL_FLASH;
+    /* A sector not yet touched by us must still equal the sealed original.
+     * Unexpected flash changes, read errors or address aliasing stop before
+     * an erase rather than silently accepting a different starting state. */
+    uint8_t original[32];ml_sha256(s->readback,ML_SECTOR,original);
+    if(memcmp(original,s->original_digest[a/ML_SECTOR],32))return ML_INSTALL_BACKUP_MISMATCH;
     if(!memcmp(s->staged,s->readback,ML_SECTOR))return ML_INSTALL_OK;
     if(io->progress)io->progress(io->ctx,a);
     if(io->erase(io->ctx,a))return ML_INSTALL_ERASE;
@@ -64,6 +69,7 @@ ml_install_rc ml_install_execute(const ml_install_io *io,ml_install *s){
     for(uint32_t a=FWSC_PLAN_END;a<ML_CAPACITY;a+=ML_SECTOR)
         if(ml_install_reset(a)&&(rc=replace(io,s,a)))return rc;
     if((rc=replace(io,s,FWSC_PLAN_FIRST)))return rc;
+    if(s->app_written!=s->changed||s->reset_written!=s->reset_nonblank)return ML_INSTALL_STATE;
     s->executed=1;return ML_INSTALL_OK;
 }
 ml_install_rc ml_install_verify(const ml_install_io *io,ml_install *s){

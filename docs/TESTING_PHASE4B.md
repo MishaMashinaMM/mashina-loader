@@ -27,3 +27,5 @@ A separate write-enabled compile-only target seals expected bytes with SHA-256 a
 ## Physical test result
 
 The stock-bootloader HYBRID test FM1 reported `BACKUP MATCH OK`, `APP TO WRITE: 127`, `RESET TO ERASE: 4`, `FULL BACKUP BYTE MATCH`, `USB AND FLASH READ OK`, `RECOVERY CHECK PENDING`, and `NO FLASH WRITES`. All 256 physical sectors matched the supplied full backup before any write, the application comparison agreed with P4a, and the preflight's read-only status checks passed. Independent hardware recovery remains the next gate. No device identity or private backup is included in this record.
+
+**Later test note:** P4c independently demonstrated exact physical sector restore and normal boot. P4b's compile-only full writer and the old EXPERIMENTAL-WRITES artifact remain superseded/do not run. P4d is a separate, explicitly experimental same-unit HYBRID app-only path with a fresh verified backup and the owner's explicit risk decision; independent recovery remains unverified. See [P4d](TESTING_PHASE4D.md).

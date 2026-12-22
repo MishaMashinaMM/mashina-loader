@@ -76,6 +76,9 @@ int main(void){
     setup();prepared();t.source[0x5000]^=2;
     assert(ml_install_execute(&io,&s)==ML_INSTALL_CHANGED_SOURCE&&!t.erase_count);
     puts("Changed source refused before first erase");
+    setup();prepared();t.flash[0x5000]^=1;
+    assert(ml_install_execute(&io,&s)==ML_INSTALL_BACKUP_MISMATCH&&!t.erase_count);
+    puts("Unexpected target change refused before first erase");
     setup();prepared();t.fail_erase=0x5000;
     assert(ml_install_execute(&io,&s)==ML_INSTALL_ERASE&&!s.executed&&!t.erase_count);
     puts("Erase failure stops");
@@ -121,6 +124,6 @@ int main(void){
     setup();t.probe=1;prepared();t.flash[0x10]^=1;
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_READBACK&&!s.executed);
     puts("Post-restore full-flash mismatch caught");
-    puts("All 14 installation and single-sector tests passed");
+    puts("All 15 installation and single-sector tests passed");
     return 0;
 }

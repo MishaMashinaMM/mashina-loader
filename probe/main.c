@@ -19,6 +19,9 @@ extern uint32_t ml_usb_stage2(void);
 #include "device_read.h"
 #ifdef PHASE4_INSTALL
 #include "install.h"
+#if defined(PHASE4_FULL_TEST) && (defined(PHASE4_PREFLIGHT_ONLY) || defined(PHASE4_ONE_SECTOR) || !defined(ML_DEVICE_WRITE))
+#error "P4d must be the explicitly write-enabled full app test"
+#endif
 #if defined(PHASE4_PREFLIGHT_ONLY) && defined(ML_DEVICE_WRITE)
 #error "Preflight cannot link write support"
 #endif
@@ -272,7 +275,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#ifdef PHASE4_ONE_SECTOR
+#ifdef PHASE4_FULL_TEST
+    textline(8,"MASHINA LOADER P4D",0xfd20,2);
+#elif defined(PHASE4_ONE_SECTOR)
     textline(8,"MASHINA LOADER P4C",0xfd20,2);
 #elif defined(PHASE4_INSTALL)
     textline(8,"MASHINA LOADER P4B",0xfd20,2);
@@ -288,7 +293,9 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#if defined(PHASE4_ONE_SECTOR)
+#if defined(PHASE4_FULL_TEST)
+    textline(32,"EXPERIMENTAL - FULL APP INSTALL",0xfd20,1);
+#elif defined(PHASE4_ONE_SECTOR)
     textline(32,"EXPERIMENTAL - ONE SECTOR TEST",0xfd20,1);
 #elif defined(PHASE4_INSTALL) && !defined(PHASE4_PREFLIGHT_ONLY)
     textline(32,"EXPERIMENTAL - INSTALL TEST",0xfd20,1);

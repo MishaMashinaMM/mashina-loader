@@ -127,3 +127,15 @@ jobs:
           name: mashina-loader-phase4c-ONE-SECTOR-TEST
           path: build/phase4c-artifact/
           if-no-files-found: error
+      - name: Build Phase 4d experimental HYBRID-only full app installer
+        run: |
+          set -o pipefail
+          make phase4d-ram 2>&1 | tee phase4d-build-log.txt
+          cp phase4d-build-log.txt build/phase4d-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase4d-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase4d-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase4d-HYBRID-EXPERIMENTAL-WRITES
+          path: build/phase4d-artifact/
+          if-no-files-found: error
