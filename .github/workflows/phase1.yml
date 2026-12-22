@@ -36,3 +36,15 @@ jobs:
           name: mashina-loader-phase1-RAM-ONLY
           path: build/artifact/
           if-no-files-found: error
+      - name: Build Phase 2 RAM-only bootstrap test and exact fixture
+        run: |
+          set -o pipefail
+          make phase2-ram 2>&1 | tee phase2-build-log.txt
+          cp phase2-build-log.txt build/phase2-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase2-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase2-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase2-RAM-ONLY
+          path: build/phase2-artifact/
+          if-no-files-found: error

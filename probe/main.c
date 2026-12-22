@@ -10,7 +10,12 @@ int memcmp(const void *,const void *,size_t);
 #include "fm1_lcd_hw.h"
 #include "lcd.c"
 #include "reader.h"
+#ifdef PHASE2_RAM
+#include "phase2_fixture_expected.h"
+extern uint32_t ml_usb_stage2(void);
+#else
 #include "fixture_expected.h"
+#endif
 
 /* A deliberately tiny screen font, rows packed as five bits. */
 static const uint8_t font[][7]={
@@ -51,6 +56,7 @@ static void result(const char *s,const char *why,int ok){
     textline(174,"POWER OFF / ON TO EXIT",0xffff,1);
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
+#ifndef PHASE2_RAM
 /* SIE register subset from the Felucca USB driver. Each access is bounded. */
 enum {S_FADDR=0,S_POWER=1,S_INDEX=14,S_TXMAXP=16,S_CSR0=17,S_TXCSR1=17,S_RXMAXP=19,S_RXCSR1=20,S_COUNT0=22,S_RXCOUNT1=22};
 static int sie_fault;
@@ -67,6 +73,7 @@ static uint32_t sie_rd(uint32_t r){
 }
 #include "usb_storage_host.h"
 static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);return r||sie_fault;}
+#endif
 /* FM1 PLAY scan, documented in m-bootloader board.rs and SPEC section 8.
  * Explicit physical confirmation prevents automatic host-mode entry while a PC
  * cable is still connected. Confirm only AFTER removing the PC cable. */
@@ -90,9 +97,38 @@ extern uint32_t _bss_start[],_bss_end[];
 __attribute__((noreturn)) void probe_main(void){
     fm1_core1_stop();for(uint32_t *p=_bss_start;p<_bss_end;p++)*p=0;
     fm1_wdt_stop();fm1_time_init();fm1_usb_host_off();
-    lcd_init();textline(8,"MASHINA LOADER",0xfd20,2);textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
-    textline(64,"REMOVE PC USB CABLE",0xffff,1);textline(80,"ATTACH POWERED OTG AND STICK",0xffff,1);textline(96,"HOLD PLAY TO START",0xffff,1);
+    lcd_init();
+#ifdef PHASE2_RAM
+    textline(8,"MASHINA LOADER P2",0xfd20,2);
+#else
+    textline(8,"MASHINA LOADER",0xfd20,2);
+#endif
+    textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
+    textline(64,"REMOVE PC USB CABLE",0xffff,1);textline(80,"ATTACH POWERED OTG AND STICK",0xffff,1);textline(96,"HOLD PLAY - 120 SEC LIMIT",0xffff,1);
     key_init();if(!confirmed())result("TEST CANCELLED","NO PLAY CONFIRMATION",0);
+#ifdef PHASE2_RAM
+    probe_status("READING LOADER/LOADER.BIN");
+    /* The very same C USB bootstrap linked into the measured candidate.
+     * Its bounded read destination ends exactly where this RAM harness begins. */
+    uint32_t n=ml_usb_stage2();
+    uint8_t *const payload=(uint8_t *)(uintptr_t)0x01c28000u;
+    if(n!=sizeof expected_stage2)result("READ FAILED","MISSING OR WRONG SIZE LOADER.BIN",0);
+    const uint8_t *trailer=payload+n-8;
+    uint16_t crc=0;
+    for(uint32_t i=0;i<n-8;i++){
+        crc^=(uint16_t)payload[i]<<8;
+        for(unsigned b=0;b<8;b++)crc=(uint16_t)((crc<<1)^((crc&0x8000u)?0x1021u:0));
+    }
+    if(memcmp(trailer,"STG2",4)||crc!=(uint16_t)(trailer[4]|(uint16_t)trailer[5]<<8)||trailer[6]!=1||trailer[7]!=1)
+        result("READ FAILED","BAD STAGE2 TRAILER",0);
+    /* Unlike the future resident loader, a hardware test must not execute just
+     * any correctly checksummed file. Only the exact harmless companion is allowed. */
+    if(memcmp(payload,expected_stage2,n))result("READ FAILED","FIXTURE BYTES DO NOT MATCH",0);
+    __asm__ volatile("csync\n\tssync" ::: "memory");
+    uint32_t (*volatile entry)(uint32_t)=(uint32_t (*)(uint32_t))(uintptr_t)payload;
+    if(entry(60)!=0x4d4c4f4bu)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
+    result("USB STAGE2 OK","32768 BYTES VERIFIED AND RUN",1);
+#else
     probe_status("USB HOST START");
     int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
     if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
@@ -107,5 +143,6 @@ __attribute__((noreturn)) void probe_main(void){
     uint32_t (*volatile entry)(void)=(uint32_t (*)(void))(uintptr_t)payload;
     if(entry()!=PROBE_RESULT)result("EXECUTION ERROR","FIXTURE RETURNED WRONG VALUE",0);
     result("USB RAM EXEC OK","2048 BYTES VERIFIED AND RUN",1);
+#endif
     __builtin_unreachable();
 }

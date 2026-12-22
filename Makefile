@@ -46,3 +46,34 @@ build/artifact/mashina-loader-ram.bin: build/probe.elf
 	$(OBJCOPY) -O binary -j .text $< $@
 clean:
 	rm -rf build
+
+# Phase 2: same phase2/usb_bootstrap.c as the measured boot candidate,
+# embedded in the nonpersistent Phase 1 hardware harness.
+.PHONY: phase2-ram
+phase2-ram: build/phase2-artifact/mashina-loader-phase2-ram.bin build/phase2-artifact/LOADER/LOADER.BIN
+	python3 tools/check_elf.py build/phase2-ram.elf build/phase2-artifact/mashina-loader-phase2-ram.bin 0x01c30000 0x01c48000
+	python3 tools/check_elf.py build/phase2-fixture.elf build/phase2-fixture.raw 0x01c28000 0x01c30000
+	cp docs/TESTING_PHASE2.md build/phase2-artifact/READ-ME-FIRST.md
+	(cd build/phase2-artifact && sha256sum mashina-loader-phase2-ram.bin LOADER/LOADER.BIN > SHA256SUMS)
+build/phase2-fixture.o: probe/phase2_fixture.c
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -c $< -o $@
+build/phase2-fixture.elf: build/phase2-fixture.o probe/phase2_fixture.ld
+	$(LD_FM1) --gc-sections -T probe/phase2_fixture.ld -o $@ $<
+build/phase2-fixture.raw: build/phase2-fixture.elf
+	$(OBJCOPY) -O binary -j .text $< $@
+build/phase2-fixture.stamp: build/phase2-fixture.raw tools/make_phase2_fixture.py
+	python3 tools/make_phase2_fixture.py build/phase2-fixture.raw build/phase2-artifact/LOADER/LOADER.BIN build/phase2_fixture_expected.h
+	touch $@
+build/phase2-artifact/LOADER/LOADER.BIN build/phase2_fixture_expected.h: build/phase2-fixture.stamp
+	@test -s $@
+build/phase2-probe.o: probe/main.c $(wildcard vendor/*) build/phase2_fixture_expected.h
+	$(CC_FM1) $(CFLAGS_FM1) -DPHASE2_RAM=1 -c $< -o $@
+build/phase2-bootstrap.o: phase2/usb_bootstrap.c probe/reader.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Oz -flto=full -c $< -o $@
+build/phase2-ram.elf: build/start.o build/phase2-probe.o build/phase2-bootstrap.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase2-ram.map -o $@ $(filter %.o,$^)
+build/phase2-artifact/mashina-loader-phase2-ram.bin: build/phase2-ram.elf
+	mkdir -p build/phase2-artifact
+	$(OBJCOPY) -O binary -j .text $< $@
