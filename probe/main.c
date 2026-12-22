@@ -278,7 +278,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#ifdef ML_MASHINA_TRANSITION
+#if defined(ML_MASHINA_CLEAN_POOL)
+    textline(8,"MASHINA LOADER P5B",0xfd20,2);
+#elif defined(ML_MASHINA_TRANSITION)
     textline(8,"MASHINA LOADER P5A",0xfd20,2);
 #elif defined(PHASE4_FULL_TEST)
     textline(8,"MASHINA LOADER P4D",0xfd20,2);
@@ -408,7 +410,11 @@ __attribute__((noreturn)) void probe_main(void){
     char line[40];
     decimal_line(line,"APP TO WRITE: ",install_state.changed);textline(90,line,0xffff,1);
     decimal_line(line,"RESET TO ERASE: ",install_state.reset_nonblank);textline(102,line,0xffff,1);
+#ifdef ML_MASHINA_CLEAN_POOL
+    textline(120,"CLEAN PROJECT POOL - LOSES DATA",0xfd20,1);
+#else
     textline(120,"CLEAN INSTALL - LOSES DATA",0xfd20,1);
+#endif
 #endif
     textline(136,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
     textline(152,"120 SEC LIMIT - OR POWER OFF",0xffff,1);

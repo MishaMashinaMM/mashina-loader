@@ -455,8 +455,8 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
     if(read(ctx,FWSC_PLAN_FIRST+0xe0u,tag,32))return FWSC_DEVICE_IO;
     enc_key(tag,32,(uint16_t)(p->key^(0xe0u>>2)));
     if(memcmp(tag,hybrid_tag,32))return FWSC_PLAN_PROFILE;
-#ifdef ML_MASHINA_TRANSITION
-    /* v1.1's flat-project boot formatter refuses to overwrite suspected
+#if defined(ML_MASHINA_TRANSITION) && !defined(ML_MASHINA_CLEAN_POOL)
+    /* P5a only: v1.1's flat-project boot formatter refuses to overwrite suspected
      * existing FPS1/FPO1 ownership. The official loader invalidates only
      * A0000/A1000; refuse if other stale ownership would block startup.
      * Do not invent additional destructive reset ranges in this test.
@@ -477,6 +477,9 @@ fwsc_rc fwsc_compare_plan(fwsc_read_at read,void *ctx,fwsc_work *w,
             return FWSC_PLAN_STALE_OWNER;
     }
 #endif
+    /* P5b does not depend on guessing whether foreign bytes are torn
+     * ownership records. All project/witness sectors are in its sealed,
+     * destination-owned erase set, and all are verified blank. */
     uint32_t changed=0,nonblank=0;
     for(uint32_t i=0;i<FWSC_PLAN_COUNT;i++){
         uint32_t sum=0xffffffffu;

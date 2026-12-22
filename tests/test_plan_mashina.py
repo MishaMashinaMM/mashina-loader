@@ -8,6 +8,7 @@ from pathlib import Path
 import test_fwsc_app as app
 
 def main():
+    clean_pool='--clean-pool' in sys.argv
     app.FLASH=0x93000
     original=app.make_flash
     hybrid=original('ok')
@@ -38,9 +39,23 @@ def main():
         run('wrong target HYBRID',old_pkg,device,'ok','HYBRID TO MASHINA MISMATCH')
         run('wrong release identity',app.package('ok'),device,'ok','HYBRID TO MASHINA MISMATCH')
         stale=device.copy();stale[0xa2000:0xa2004]=b'FPS1'
-        run('stale project header refused',new_pkg,stale,'ok','STALE MASHINA PROJECT MARKER')
+        if clean_pool:
+            run('stale project header included in clean set',new_pkg,stale,'ok','DRY RUN OK: 1 142 3',True)
+        else:
+            run('stale project header refused',new_pkg,stale,'ok','STALE MASHINA PROJECT MARKER')
         stale=device.copy();stale[0xd9000:0xd9004]=b'FPO1'
-        run('stale ownership witness refused',new_pkg,stale,'ok','STALE MASHINA PROJECT MARKER')
+        if clean_pool:
+            run('stale ownership witness included in clean set',new_pkg,stale,'ok','DRY RUN OK: 1 142 3',True)
+            samples=device.copy()
+            for addr in range(0xa0000,0xc0000,4096):
+                samples[addr:addr+4]=b'\xf7'*4
+            for addr in (0xd8000,0xd9000):samples[addr:addr+4]=b'\x1b'*4
+            # Non-project areas are dirty but must not expand reset scope.
+            for addr in (0x93000,0x9f000,0xc0000,0xd7000,0xda000,0xfc000,0xfe000,0xff000):
+                samples[addr]=0
+            run('foreign sample bytes including torn-magic lookalikes, exact 34-sector set',new_pkg,samples,'ok','DRY RUN OK: 1 142 34',True)
+        else:
+            run('stale ownership witness refused',new_pkg,stale,'ok','STALE MASHINA PROJECT MARKER')
         wrong=mashina+device[len(mashina):]
         run('same-family MASHINA rejected',new_pkg,wrong,'ok','HYBRID TO MASHINA MISMATCH')
         wrong=device.copy();wrong[0x40ff]^=1
@@ -55,5 +70,5 @@ def main():
             raw=target(mode);raw[0x40ff]^=1;return raw
         app.make_flash=bad_tag
         run('exact target tag required',v11_package('ok'),device,'ok','HYBRID TO MASHINA MISMATCH')
-    print('All 13 cross-family plan tests passed')
+    print('All',14 if clean_pool else 13,'cross-family plan tests passed')
 if __name__=='__main__':main()

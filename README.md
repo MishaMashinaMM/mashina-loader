@@ -53,7 +53,14 @@ The P4c test passed including normal HYBRID reboot. A separate named P4d artifac
 ## Phase 5a — HYBRID to MASHINA (experimental)
 P3c hardware confirmed package FM-1_924 (MASHINA v1.1), package/device key 980F, JEDEC 856014 and stock boot/key layout. P5a is a separate RAM build allowing only the exact HYBRID source tag and MASHINA LIB96/MPS2 ABI target tag, with the same application range and a different reset policy (0xA0000, 0xA1000). The exact v1.1 identity, 32-byte tags, geometry and key are checked before authorization. Residual flat-project ownership outside the two reset markers is rejected before writing. The two target markers are erased before the application header is committed; all other non-app sectors are preserved through readback. This follows the destination firmware's documented loader reset set, while retaining the P4d header-last protocol. No permanent loader or universal policy yet. Physical cross-family installation is pending; stock external recovery is still unverified. [Test instructions](docs/TESTING_PHASE5A.md).
 
+## Phase 5b — clean destination flat-project pool (experimental)
+
+P5a safely refused the physical HYBRID-to-MASHINA transition: foreign sample bytes can match the conservative torn-FPS1 predicate of v1.1's first-boot formatter. P5b explicitly authorizes a clean reset of the destination's complete 32-sector project pool (0xA0000–0xBFFFF) and both ownership-witness sectors (0xD8000/0xD9000), derived from `mashina-fm1-fw` v1.1 `firmware/src/flat_project_store.c` and `project_refs_init.c`. This is a deliberate extension beyond the upstream two-marker updater, restricted to exact HYBRID → FM-1_924, not a general updater or a same-family update. Only dirty sectors are erased; the full intended flash is sealed and read back, all other non-app sectors remain unchanged until the new app performs its native first-boot initialization. Physical P5b installation is pending. [Test instructions](docs/TESTING_PHASE5B.md).
+
 ## Build and test
+
+- `make phase5b-test`: full destination clean-pool plan and simulated NOR checks.
+- `make phase5b-ram`: experimental clean-pool HYBRID → MASHINA installer.
 
 - `make phase5a-test`: synthetic cross-family plan and simulated NOR tests.
 - `make phase5a-ram`: experimental HYBRID → MASHINA RAM installer; fresh exact backup and separate physical confirmation required.

@@ -91,7 +91,17 @@ int main(void){
     setup();prepared();
     assert(ml_install_execute(&io,&s)==ML_INSTALL_OK);
     assert(s.app_written==4&&s.reset_written==FWSC_PLAN_RESET_COUNT&&t.erase_count==4+FWSC_PLAN_RESET_COUNT&&t.erased[4]==4+FWSC_PLAN_RESET_COUNT);
-#ifdef ML_MASHINA_TRANSITION
+#if defined(ML_MASHINA_CLEAN_POOL)
+    /* Independent expected whitelist, exhaustive over the physical chip. */
+    for(uint32_t a=0;a<ML_CAPACITY;a+=ML_SECTOR){
+        int allowed=(a>=0xa0000u&&a<0xc0000u)||a==0xd8000u||a==0xd9000u;
+        assert(!!ml_install_reset(a)==allowed);
+        if(allowed)assert(t.erased[a/ML_SECTOR]);
+        else if(!ml_install_app(a))assert(!t.erased[a/ML_SECTOR]);
+    }
+    assert(!ml_install_reset(0xa0001)&&!ml_install_reset(0xd8001));
+    assert(!ml_install_reset(0xc0000)&&!ml_install_reset(0xd7000)&&!ml_install_reset(0xda000));
+#elif defined(ML_MASHINA_TRANSITION)
     assert(t.erased[0xa0]&&t.erased[0xa1]);
     assert(!t.erased[0xd6]&&!t.erased[0xd7]&&!t.erased[0xfc]&&!t.erased[0xfd]);
     assert(!ml_install_reset(0xd6000)&&!ml_install_reset(0xd7000)&&!ml_install_reset(0xfc000)&&!ml_install_reset(0xfd000));
@@ -115,10 +125,31 @@ int main(void){
     t.before[0xff000]^=1;
     assert(ml_install_verify(&io,&s)==ML_INSTALL_CHANGED_SOURCE&&s.verified<256);
     puts("Changed preserved-data source caught");
+#ifdef ML_MASHINA_CLEAN_POOL
+    /* Blank sectors must remain un-erased; sample bytes which happen to
+     * resemble torn FPS1 headers must not survive in the clean pool. */
+    setup();
+    memset(t.before+0xa1000,0xff,ML_SECTOR);
+    memset(t.before+0xd9000,0xff,ML_SECTOR);
+    memcpy(t.flash,t.before,ML_CAPACITY);
+    t.before[0xaa000]=t.flash[0xaa000]=0xf7;
+    t.before[0xaa001]=t.flash[0xaa001]=0xf7;
+    t.before[0xaa002]=t.flash[0xaa002]=0xf7;
+    t.before[0xaa003]=t.flash[0xaa003]=0xf7;
+    assert(ml_install_prepare(&io,&s)==ML_INSTALL_OK&&s.reset_nonblank==32);
+    assert(ml_install_execute(&io,&s)==ML_INSTALL_OK&&s.reset_written==32);
+    assert(!t.erased[0xa1]&&!t.erased[0xd9]);
+    assert(ml_install_verify(&io,&s)==ML_INSTALL_OK&&s.verified==256);
+    for(uint32_t a=0xa0000u;a<0xc0000u;a+=ML_SECTOR)
+        for(unsigned j=0;j<ML_SECTOR;j++)assert(t.flash[a+j]==0xff);
+    for(uint32_t a=0xd8000u;a<0xda000u;a+=ML_SECTOR)
+        for(unsigned j=0;j<ML_SECTOR;j++)assert(t.flash[a+j]==0xff);
+    puts("Full clean pool/witness blank; already-blank sectors not erased");
+#endif
 #ifdef ML_MASHINA_TRANSITION
     setup();prepared();
     assert(ml_probe_restore(&io,&s)==ML_INSTALL_STATE&&!t.erase_count);
-    puts("HYBRID single-sector probe disabled in P5a");
+    puts("HYBRID single-sector probe disabled in MASHINA transition");
     puts("All MASHINA-transition NOR tests passed");
 #else
     setup();t.probe=1;prepared();
