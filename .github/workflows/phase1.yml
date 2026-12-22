@@ -19,6 +19,11 @@ jobs:
           echo 'cf889baf870ab959609343ba42bb5141dca731ed4fde96a24d8e8a97258a4257  toolchain.tar.xz' | sha256sum -c -
           mkdir -p toolchain
           tar -xJf toolchain.tar.xz -C toolchain
+          CLANG=$(find "$PWD/toolchain" -path '*/bin/clang' -print -quit)
+          test -n "$CLANG" && test -x "$CLANG"
+          TC=$(dirname "$(dirname "$CLANG")")
+          test -x "$TC/bin/ld.lld" && test -x "$TC/bin/llvm-objcopy"
+          echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
       - name: Build FM1 RAM probe and exact-match fixture
         run: |
           set -o pipefail
