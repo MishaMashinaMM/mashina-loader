@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c one-sector erase/restore experiment; full writer withheld pending recovery decision.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c physical one-sector erase/restore passed; full writer withheld pending recovery decision.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -44,7 +44,7 @@ The distributed Phase 4b probe is read-only and compares the complete backup aga
 
 ## Phase 4c — constrained sector write test
 
-At the owner's request the independent recovery check is postponed for an experimental one-sector erase/restore only. Both NOR erase and page-program paths are constrained at compile time to HYBRID reset sector 0xD6000. All 256 sectors must match the original backup after restoration. Full install and bootloader replacement remain separate gates. [Test instructions](docs/TESTING_PHASE4C.md).
+At the owner's request the independent recovery check is postponed for an experimental one-sector erase/restore only. Both NOR erase and page-program paths are constrained at compile time to HYBRID reset sector 0xD6000. Hardware test passed: the nonblank sector was erased, restored and all 256 sectors matched the original backup byte-for-byte. No app or boot writes. Full install and bootloader replacement remain separate gates. [Test instructions](docs/TESTING_PHASE4C.md).
 
 ## Build and test
 

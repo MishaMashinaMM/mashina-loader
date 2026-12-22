@@ -11,3 +11,7 @@ Use the same FAT32 stick: `LOADER/TEST.FWS` and the verified matching same-unit 
 ```
 
 Within 120 seconds of initial prompt disconnect PC, attach powered OTG/stick, hold PLAY. Wait for `BACKUP MATCH OK`, `TEST SECTOR: 0D6000`, `ERASE + RESTORE ORIGINAL`, `ONLY THIS RESET SECTOR`. No writes yet. If accepting the bounded test risk, release then hold PLAY for two seconds within the second 120-second window. Keep stable power and OTG throughout. Wait for `SECTOR TEST OK`, `ERASE + RESTORE OK`, `VERIFIED SECTORS: 256`, `ORIGINAL FLASH MATCH`, `NO APP OR BOOT WRITES`. Report result before normal reboot. If rejected before confirmation no data was written; if `INSTALL STOPPED` after confirmation, report exact reason/sector and keep backup. Do not run a full installer.
+
+## Physical result
+
+The owner supplied photographs showing `BACKUP MATCH OK` and the 0D6000 erase/restore confirmation, followed by `SECTOR TEST OK`, `ERASE + RESTORE OK`, `VERIFIED SECTORS: 256`, `ORIGINAL FLASH MATCH`, and `NO APP OR BOOT WRITES`. The previously nonblank sector was erased and reprogrammed on the physical 0x856014 NOR, and all 1,048,576 bytes matched the original backup afterwards. This verifies raw flash erase/program/readback while USB host is active. Normal musical firmware restart and independently verified recovery remain distinct checks. No full app rewrite or bootloader modification was performed.
