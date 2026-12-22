@@ -15,3 +15,7 @@
 6. Unplug stick and restart FM1, verifying its original firmware still works.
 
 Initial limits: 4 KiB–16 MiB physical package, 20–64 identity prefix blocks, up to 32 members, ASCII FM-1 numeric-version identity, AC791N header, unique type-0 flash.bin. These are deliberate experiment bounds, not blanket assertions about every valid FM1 firmware. Tests use synthetic, non-executable containers; no copyrighted firmware packages are bundled.
+
+## Hardware result
+
+2026-12-22: owner confirmed `FWSC READ OK` on a real FM1 using the firmware-package copy at `LOADER/TEST.FWS`. The initial missing-file error was resolved by using the documented 8.3 test name. Exact identity, byte count and post-test original firmware restart were not separately reported. This validates the read-only outer package inspection on hardware.

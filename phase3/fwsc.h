@@ -25,8 +25,20 @@ typedef struct {
 } fwsc_work;
 typedef enum {
     FWSC_OK,FWSC_IO,FWSC_SIZE,FWSC_PREFIX,FWSC_MODEL,FWSC_HEADER,
-    FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER
+    FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER,
+    FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC
 } fwsc_rc;
 fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,fwsc_info *info);
+/* Strict initial single-bank FM1 profile, not device compatibility. */
+typedef struct {
+    uint32_t base,entry,area_size,app_size,cfg_size,prct_end;
+    uint16_t package_key;
+    uint8_t file_count,region_count,area_crc_match;
+    char layout_tag[33];
+} fwsc_app_info;
+/* Must follow successful fwsc_inspect with the SAME unchanged source/work/info.
+ * Reads the FAT/package only, never the device flash; key is a package hint. */
+fwsc_rc fwsc_inspect_app(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
+                         const fwsc_info *info,fwsc_app_info *app);
 const char *fwsc_error(fwsc_rc rc);
 #endif

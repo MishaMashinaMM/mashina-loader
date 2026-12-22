@@ -80,6 +80,9 @@ static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);retu
  * Skipped bytes are actually read; don't bypass chain traversal or bounds. */
 static fwsc_work inspect_work;
 static fwsc_info inspect_info;
+#ifdef PHASE3_DEEP
+static fwsc_app_info inspect_app;
+#endif
 static uint8_t inspect_skip[512];
 static int inspect_read_at(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
     sqfat_file_t *v=ctx;
@@ -99,16 +102,33 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
 }
 __attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
+#ifdef PHASE3_DEEP
+    textline(66,"FWSC APP OK",0x07e0,2);
+#else
     textline(66,"FWSC READ OK",0x07e0,2);
+#endif
     char id[33];memcpy(id,inspect_info.identity,sizeof id);
     for(unsigned i=0;i<32&&id[i];i++)if(id[i]=='_')id[i]=' ';
     textline(92,id,0xffff,1);
     char line[40];
+#ifdef PHASE3_DEEP
+    static const char hex[]="0123456789ABCDEF";
+    char keyline[]="PKG KEY: 0000";
+    for(unsigned i=0;i<4;i++)keyline[9+i]=hex[(inspect_app.package_key>>(12u-4u*i))&15u];
+    textline(104,keyline,0xffff,1);
+    decimal_line(line,"APP BYTES: ",inspect_app.app_size);textline(116,line,0xffff,1);
+    decimal_line(line,"CFG BYTES: ",inspect_app.cfg_size);textline(128,line,0xffff,1);
+    textline(140,"APP FILE CRCS AND LAYOUT OK",0x07e0,1);
+    textline(152,inspect_app.area_crc_match?"AREA CRC MATCH":"AREA CRC UNVERIFIED",0xffff,1);
+    textline(164,"READ ONLY - NOT INSTALL READY",0xfd20,1);
+    textline(184,"POWER OFF / ON TO EXIT",0xffff,1);
+#else
     decimal_line(line,"FLASH BYTES: ",inspect_info.members[inspect_info.flash_index].size);textline(108,line,0xffff,1);
     textline(124,"FLASH CRC AND HEADER OK",0x07e0,1);
     decimal_line(line,"OTHER CRC UNVERIFIED: ",inspect_info.raw_crc_mismatches);textline(140,line,0xffff,1);
     textline(156,"READ ONLY - NOT INSTALL READY",0xfd20,1);
     textline(174,"POWER OFF / ON TO EXIT",0xffff,1);
+#endif
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
 #endif
@@ -140,7 +160,11 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
+#ifdef PHASE3_DEEP
+    textline(8,"MASHINA LOADER P3B",0xfd20,2);
+#else
     textline(8,"MASHINA LOADER P3",0xfd20,2);
+#endif
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
@@ -183,6 +207,11 @@ __attribute__((noreturn)) void probe_main(void){
     sqfat_file_t file={&fat,first,first,0,size};
     fwsc_rc rc=fwsc_inspect(inspect_read_at,&file,size,&inspect_work,&inspect_info);
     if(rc!=FWSC_OK)result("FWSC REJECTED",fwsc_error(rc),0);
+#ifdef PHASE3_DEEP
+    probe_status("CHECKING DECRYPTED APP");
+    rc=fwsc_inspect_app(inspect_read_at,&file,size,&inspect_work,&inspect_info,&inspect_app);
+    if(rc!=FWSC_OK)result("APP REJECTED",fwsc_error(rc),0);
+#endif
     if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
         result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
     inspect_success();

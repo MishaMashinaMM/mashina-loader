@@ -14,13 +14,13 @@ static uint16_t crc16(uint16_t crc,const uint8_t *p,uint32_t n){
     }
     return crc;
 }
-static void enc(uint8_t *p,uint32_t n){
-    uint16_t key=0xffff;
+static void enc_key(uint8_t *p,uint32_t n,uint16_t key){
     while(n--){
         *p++^=(uint8_t)key;
         key=(uint16_t)((key<<1)^((key&0x8000)?0x1021:0));
     }
 }
+static void enc(uint8_t *p,uint32_t n){enc_key(p,n,0xffff);}
 typedef struct {
     fwsc_read_at read;void *ctx;fwsc_work *w;uint32_t prefix,total;
 } image;
@@ -143,6 +143,181 @@ fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,fwsc
     if(last_end<out->logical_size&&logical(&v,out->logical_size-1,&tail,1))return FWSC_IO;
     return FWSC_OK;
 }
+/* Deep inspection of the initial known single-bank FM1 format.
+ * The source is the package, not the device's SPI flash. The data CRCs
+ * below cover the decrypted files; CRCs are not authenticity checks.
+ */
+typedef struct {
+    uint32_t offset,size;
+    uint16_t crc,index;
+    uint8_t attr;
+    char name[17];
+} jl_record;
+static int jl_decode(const uint8_t p[32],jl_record *r){
+    if(crc16(0,p+2,30)!=le16(p))return -1;
+    memset(r,0,sizeof *r);
+    r->crc=le16(p+2);r->offset=le32(p+4);r->size=le32(p+8);
+    r->attr=p[12];r->index=le16(p+14);
+    for(unsigned i=0;i<16&&p[16+i];i++){
+        if(p[16+i]<32||p[16+i]>126)return -1;
+        r->name[i]=(char)p[16+i];
+    }
+    return !r->name[0];
+}
+#define FM_BOOT_END 0x4000u
+#define FM_RESERVE 0xff000u
+#define FM_CAPACITY 0x100000u
+#define XIP_BASE 0x02000000u
+static int within(uint32_t off,uint32_t n,uint32_t end){
+    return off<=end&&n<=end-off;
+}
+static int intersects(const jl_record *a,const jl_record *b){
+    return a->offset<b->offset+b->size&&b->offset<a->offset+a->size;
+}
+static int rname(const jl_record *r,const char *s,unsigned n){return name_is(r->name,s,n);}
+static int flash_read(image *v,const fwsc_member *m,uint32_t at,uint8_t *dst,uint32_t n){
+    return !within(at,n,m->size)||logical(v,m->offset+at,dst,n);
+}
+/* Caller reads aligned blocks or aligned-start final partial block. */
+static int plain_read(image *v,const fwsc_member *m,uint16_t key,uint32_t off,uint8_t *dst,uint32_t n){
+    if((off&31)||m->size<FM_BOOT_END||
+       !within(off,n,m->size-FM_BOOT_END)||flash_read(v,m,FM_BOOT_END+off,dst,n))return -1;
+    for(uint32_t p=0;p<n;p+=32){
+        uint32_t z=n-p;if(z>32)z=32;
+        enc_key(dst+p,z,(uint16_t)(key^((off+p)>>2)));
+    }
+    return 0;
+}
+static uint16_t decode_key(const uint8_t b[32]){
+    uint8_t sum=0;for(unsigned i=0;i<16;i++)sum=(uint8_t)(sum+b[i]);
+    if(sum>=0xe0)sum=0xaa;else if(sum<=0x10)sum=0x55;
+    uint16_t k=0;for(unsigned i=0;i<16;i++)if((uint8_t)(b[16+i]^b[15-i])<sum)k|=(uint16_t)(1u<<i);
+    return k;
+}
+fwsc_rc fwsc_inspect_app(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
+                         const fwsc_info *info,fwsc_app_info *out){
+    memset(out,0,sizeof *out);
+    if(size<4096||size>FWSC_MAX_BYTES||info->prefix<20||info->prefix>64||
+       info->logical_size!=size-info->prefix||info->count>FWSC_MAX_MEMBERS||
+       info->flash_index>=info->count)return FWSC_APP_LAYOUT;
+    const fwsc_member *m=&info->members[info->flash_index];
+    if(!within(m->offset,m->size,info->logical_size)||
+       m->size<=FM_BOOT_END||m->size>FM_RESERVE||(m->size&4095))return FWSC_APP_LAYOUT;
+    image v={read,ctx,w,info->prefix,size};
+    uint8_t h[32],key_blob[34];
+    if(flash_read(&v,m,0,h,32))return FWSC_IO;
+    enc(h,32);
+    if(crc16(0,h+2,30)!=le16(h))return FWSC_FLASH_HEADER;
+    // Initial profile: 1 MiB flash, 4 KiB sectors, final unit-specific reserve.
+    if(le32(h+8)!=FM_RESERVE||h[12]!=0x10||h[13]!=16)return FWSC_APP_LAYOUT;
+    jl_record boot={0},isd={0},dir={0},reserve={0};
+    uint8_t seen=0;
+    // Known FM1 top-level table occupies four records before boot data.
+    for(unsigned i=0;i<4;i++){
+        jl_record r;
+        if(flash_read(&v,m,32u+32u*i,h,32))return FWSC_IO;
+        enc(h,32);if(jl_decode(h,&r))return FWSC_APP_DIRECTORY;
+        uint8_t bit=0;
+        if(rname(&r,"uboot.boot",10)){bit=1;boot=r;}
+        else if(rname(&r,"isd_config.ini",14)){bit=2;isd=r;}
+        else if(rname(&r,"app_dir_head",12)){bit=4;dir=r;}
+        else if(rname(&r,"key_mac",7)){bit=8;reserve=r;}
+        else return FWSC_APP_LAYOUT;
+        if(seen&bit)return FWSC_APP_DIRECTORY;
+        seen|=bit;
+    }
+    if(seen!=15||boot.attr!=0||boot.offset!=0xa0||!boot.size||
+       !within(boot.offset,boot.size,FM_BOOT_END)||
+       isd.attr!=2||isd.offset<0xa0||isd.size<34||isd.size>4096||
+       !within(isd.offset,isd.size,FM_BOOT_END)||intersects(&boot,&isd)||
+       dir.attr!=0x81||dir.offset!=FM_BOOT_END||(dir.size!=0&&dir.size!=0xffffffffu)||
+       reserve.attr!=0x12||reserve.offset!=FM_RESERVE||reserve.size!=4096)
+        return FWSC_APP_LAYOUT;
+    if(flash_read(&v,m,isd.offset,key_blob,sizeof key_blob))return FWSC_IO;
+    if(crc16(0,key_blob,32)!=le16(key_blob+32))return FWSC_KEY;
+    uint16_t key=decode_key(key_blob),isd_crc=0;
+    // Read the complete plain configuration blob, not just its key prefix.
+    for(uint32_t off=0;off<isd.size;){
+        uint32_t n=isd.size-off;if(n>sizeof w->block)n=sizeof w->block;
+        if(flash_read(&v,m,isd.offset+off,w->block,n))return FWSC_IO;
+        isd_crc=crc16(isd_crc,w->block,n);off+=n;
+    }
+    if(isd_crc!=isd.crc)return FWSC_KEY;
+    out->package_key=key;out->base=FM_BOOT_END;
+    if(plain_read(&v,m,key,0,h,32))return FWSC_IO;
+    jl_record area;
+    if(jl_decode(h,&area)||area.attr!=0x83||!rname(&area,"app_area_head",13))return FWSC_APP_DIRECTORY;
+    if(area.size<0x120||!within(FM_BOOT_END,area.size,m->size)||area.offset<XIP_BASE)
+        return FWSC_APP_LAYOUT;
+    out->entry=area.offset;out->area_size=area.size;
+    jl_record files[8],regions[8];
+    unsigned nf=0,nr=0,children=0,app_idx=8,cfg_idx=8;
+    int end_seen=0,prct=-1,vm=-1,btif=-1,usr=-1;
+    for(unsigned i=1;i<=8;i++){
+        jl_record r;
+        if(plain_read(&v,m,key,i*32u,h,32))return FWSC_IO;
+        if(jl_decode(h,&r))return FWSC_APP_DIRECTORY;
+        children=i;
+        if(r.attr==0x82){
+            if(!r.size||!within(r.offset,r.size,area.size))return FWSC_APP_LAYOUT;
+            for(unsigned j=0;j<nf;j++)if(same_name(files[j].name,r.name)||intersects(&files[j],&r))return FWSC_APP_LAYOUT;
+            if(rname(&r,"app.bin",7))app_idx=nf;
+            if(rname(&r,"cfg_tool.bin",12))cfg_idx=nf;
+            files[nf++]=r;
+        }else if(r.attr==0x12||r.attr==0x92){
+            if(!r.size||!within(r.offset,r.size,FM_RESERVE)||(r.offset&4095)||(r.size&4095))return FWSC_APP_LAYOUT;
+            for(unsigned j=0;j<nr;j++)if(same_name(regions[j].name,r.name)||intersects(&regions[j],&r))return FWSC_APP_LAYOUT;
+            if(rname(&r,"PRCT",4)){prct=(int)nr;if(r.offset||r.size!=m->size)return FWSC_APP_LAYOUT;}
+            else{
+                if(r.offset<m->size)return FWSC_APP_LAYOUT;
+                if(rname(&r,"VM",2))vm=(int)nr;
+                else if(rname(&r,"BTIF",4))btif=(int)nr;
+                else if(rname(&r,"USR",3))usr=(int)nr;
+            }
+            regions[nr++]=r;
+        }else return FWSC_APP_LAYOUT;
+        if(r.index){end_seen=1;break;}
+    }
+    if(!end_seen||app_idx>=nf||cfg_idx>=nf||prct<0||vm<0||btif<0||usr<0)return FWSC_APP_LAYOUT;
+    uint32_t directory_end=(children+1u)*32u;
+    for(unsigned i=0;i<nf;i++)if(files[i].offset<directory_end)return FWSC_APP_LAYOUT;
+    uint32_t pc=area.offset-XIP_BASE,ap=files[app_idx].offset;
+    if(pc<ap||pc-ap>=files[app_idx].size)return FWSC_APP_LAYOUT;
+    out->app_size=files[app_idx].size;out->cfg_size=files[cfg_idx].size;
+    out->file_count=(uint8_t)nf;out->region_count=(uint8_t)nr;out->prct_end=regions[prct].size;
+    // Optional informational MASHINA layout tag in padding (not authentication).
+    if(directory_end<=0xe0&&area.size>=0x100){
+        int free_tag=1;for(unsigned i=0;i<nf;i++)if(files[i].offset<0x100&&files[i].offset+files[i].size>0xe0)free_tag=0;
+        if(free_tag){
+            if(plain_read(&v,m,key,0xe0,h,32))return FWSC_IO;
+            if(!memcmp(h,"MASHINA-",8)){
+                for(unsigned i=0;i<32&&h[i]>=32&&h[i]<=126;i++)out->layout_tag[i]=(char)h[i];
+            }
+        }
+    }
+    // One sequential decrypted pass over all area bytes. File CRC continuations
+    // use only each file's intersection with the current block, including
+    // unaligned files and final partial blocks. The area CRC is diagnostic only.
+    uint16_t sums[8]={0},area_sum=0;
+    for(uint32_t off=32;off<area.size;){
+        uint32_t n=area.size-off;if(n>sizeof w->block)n=sizeof w->block;
+        if(plain_read(&v,m,key,off,w->block,n))return FWSC_IO;
+        area_sum=crc16(area_sum,w->block,n);
+        for(unsigned i=0;i<nf;i++){
+            uint32_t first=off>files[i].offset?off:files[i].offset;
+            uint32_t fend=files[i].offset+files[i].size,last=off+n<fend?off+n:fend;
+            if(first<last)sums[i]=crc16(sums[i],w->block+(first-off),last-first);
+        }
+        off+=n;
+    }
+    for(unsigned i=0;i<nf;i++)if(sums[i]!=files[i].crc)return FWSC_APP_CRC;
+    out->area_crc_match=(uint8_t)(area_sum==area.crc);
+    // Restore the forward FAT reader to EOF for the caller's chain check.
+    uint8_t tail;
+    if(logical(&v,info->logical_size-1,&tail,1))return FWSC_IO;
+    return FWSC_OK;
+}
+
 const char *fwsc_error(fwsc_rc rc){
     switch(rc){
     case FWSC_OK:return "OUTER PACKAGE OK";
@@ -156,6 +331,10 @@ const char *fwsc_error(fwsc_rc rc){
     case FWSC_NO_FLASH:return "NO FLASH.BIN";
     case FWSC_FLASH_CRC:return "FLASH.BIN CRC FAILED";
     case FWSC_FLASH_HEADER:return "BAD INNER FLASH HEADER";
+    case FWSC_APP_LAYOUT:return "LAYOUT NOT SUPPORTED";
+    case FWSC_KEY:return "BAD PACKAGE KEY RECORD";
+    case FWSC_APP_DIRECTORY:return "BAD JLFS DIRECTORY";
+    case FWSC_APP_CRC:return "DECRYPTED FILE CRC FAILED";
     default:return "UNKNOWN READ ERROR";
     }
 }
