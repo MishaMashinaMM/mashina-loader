@@ -20,3 +20,28 @@ The package flash CRC is rechecked while collecting raw CRC32 fingerprints. USB 
 5. Unplug OTG/stick and power-cycle. Confirm original firmware still works.
 
 Before the first write, save a private, verified full per-device flash backup with M-Flasher in download mode, and separately save musical data via Web Library or USB. Keep another FM1 unchanged. ROM recovery, write protection boundaries and safe interrupted-write handling must be established before any persistent bootloader or firmware installation.
+
+## Physical test result
+
+Phase 4a passed on the HYBRID test FM1: `DRY RUN OK`, 143 package sectors (127 different CRC32 fingerprints and 16 matching), four reset sectors (four nonblank), `HYBRID PROFILE MATCH`, `NO FLASH WRITES`. Post-test normal firmware restart and a verified recovery backup are still to be confirmed.
+
+## Pre-write backup gate (M-Flasher 0.13.0)
+
+Use the **same physical FM1** and M-Flasher's download mode. Do not run an install, restore or bootloader command yet. From PowerShell in the M-Flasher folder:
+
+```powershell
+$dir = ".\FM1-HYBRID-before-loader"
+New-Item -ItemType Directory -Force $dir | Out-Null
+.\m-flasher.exe backup $dir
+```
+
+In [v0.13.0 source](https://github.com/jvitkauskas/m-flasher/blob/v0.13.0/src/ops.rs), the session reads the full flash and checks its CRC32 against the chip (or compares repeated reads when necessary); the backup snapshot writes a binary and JSON containing the SHA-256. Check the newly saved binary is exactly 1,048,576 bytes and the file SHA-256 equals the JSON's `sha256`.
+
+```powershell
+$b = Get-ChildItem $dir -Filter *.bin | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$j = Get-Content ($b.FullName -replace '\.bin$','.json') -Raw | ConvertFrom-Json
+$b.Length
+(Get-FileHash $b.FullName -Algorithm SHA256).Hash -eq $j.sha256
+```
+
+Expected: 1048576, True. Keep both files private, with a second copy on separate storage. Back up musical data separately. Confirm ROM/download-mode access and normal boot before moving to any write-enabled test. Never substitute a dump from another unit.
