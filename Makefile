@@ -378,7 +378,7 @@ build/phase7a-artifact/mashina-loader-standard-ram.bin: build/phase7a.elf
 .PHONY: phase7b-test phase7b-ram
 phase7b-test: build/browser-test
 	./build/browser-test
-build/browser-test: tests/test_browser.c probe/browser.h probe/reader.h vendor/usb_storage_fat.h
+build/browser-test: tests/test_browser.c probe/browser.h probe/reader.h vendor/usb_storage_fat.h phase3/device_read.h
 	mkdir -p build
 	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Ivendor -Iprobe tests/test_browser.c -o $@
 phase7b-ram: build/phase7b-artifact/mashina-loader-browser-ram.bin

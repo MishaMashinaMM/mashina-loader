@@ -16,8 +16,8 @@ P7b physically passed filename selection and a standard read-only dry run of SUM
 
 6. Wait for `MASHINA BOOT P8`. Without switching FM1 off, disconnect its PC cable, attach powered OTG and stick, hold PLAY for about one second within the 120-second prompt limit, and release it completely.
 7. Expect `USB LOADER VERIFIED` briefly, then `MASHINA LOADER P8` and `STARTED FROM USB - EXPERIMENTAL`. The actual installer has been read from the stick, verified and executed, and immediately remounts the stick. There should be no second PC-cable prompt.
-8. Wait for `SELECT FIRMWARE`. Short PLAY press/release advances, hold PLAY until the screen changes then release to select any one file. Choose any package; this is the same generic engine that passed P7b, not a new firmware-identity test.
-9. Expect `DRY RUN OK`, `DEVICE MATCH OK`, `NO BEFORE.BIN - WRITE DISABLED`, `NO FLASH WRITES`. Different sector counts are normal. Report what appears. If anything is rejected, report the exact message; do not attempt any write.
+8. Wait for `SELECT FIRMWARE`, showing up to six files at once. Turn SELECT in either direction (or use OCT+/OCT-) to browse. Briefly press PLAY once and release it completely to check the highlighted package. Choose any package, not a named-firmware-specific test.
+9. Expect `DRY RUN OK`, `DEVICE MATCH OK`, `NO BEFORE.BIN - WRITE DISABLED`, `NO FLASH WRITES`. Different sector counts are normal. The JEDEC ID also appears. The new B36014 part, if used, instead reports `NEW NOR - WRITE NOT VALIDATED`; no writes are enabled on it. Report what appears. If anything is rejected, report the exact message; do not attempt any write.
 10. Turn FM1 off, detach OTG/stick, and switch it on again. Existing musical firmware should be unchanged.
 
 ## Design and remaining gates

@@ -14,7 +14,7 @@ The common installer derives its sector plan from the validated FM1 package, not
 - Preserve all sectors outside the package's allowed ranges; no inferred format, migration or extra reset. This mirrors standard desktop flashing rather than promising that arbitrary old project/sample data will work in the new firmware.
 - Protect the boot head and final per-unit reserve, require exact full-chip backup preflight and a separate physical write confirmation, read back all 256 sectors.
 
-The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. P7b reads original `.fwsc` filenames from `/FIRMWARE` on a FAT32 stick, without renaming. A short PLAY press/release advances the selection; holding PLAY until the screen changes selects the package. Without `LOADER/BEFORE.BIN`, it stops at a read-only `DRY RUN OK` if compatibility checks pass. For an actual experimental install, the exact full-chip USB backup and a separate two-second PLAY confirmation remain mandatory. On-stick backup creation, persistent USB bootstrap hardware verification and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
+The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. The standard inspector also recognizes the new 1 MiB JEDEC B36014 part in read-only mode. Its destructive write support remains disabled pending physical validation (M-Flasher v0.13.0 recognizes both). The browser reads original `.fwsc` filenames from `/FIRMWARE` on a FAT32 stick, without renaming. Six filenames are visible at once; turn SELECT clockwise/counterclockwise or press OCT+/OCT- to move. A single PLAY press and release selects the highlighted file for validation. Without `LOADER/BEFORE.BIN`, it stops at a read-only `DRY RUN OK` if compatibility checks pass. For an actual experimental install, the exact full-chip USB backup and a separate two-second PLAY confirmation remain mandatory. On-stick backup creation, persistent USB bootstrap hardware verification and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
 
 
 ## Phase 8 — real installer from USB
@@ -33,7 +33,7 @@ See [Phase 8 chain test](docs/TESTING_USB_CHAIN.md). Permanent bootloader change
 | 4 | Verified application-only installer | Hardware flash safety, full per-device backup, first controlled installation and recovery |
 | 5 | Native FWSC browser, single standard installer, optional backup/restore | Physical testing of the common engine, cold boot, and independent recovery |
 
-No modification to any existing MASHINA firmware is required for the final bootloader design. Support is determined by validated package layout and hardware, not by a per-firmware allowlist; physical validation of the common engine is pending. The original FM1 factory bootloader cannot by itself provide a USB-stick boot menu; a separate resident bootloader is required for firmware-independent access.
+No modification to any existing MASHINA firmware is required for the final bootloader design. Support is determined by validated package layout and hardware, not by a per-firmware allowlist; physical validation of the common engine is pending. Neither the original FM1 factory bootloader nor unmodified m-bootloader provides this USB-stick boot path. The loader is an application-independent RAM installer; stock boot is physically tested, m-bootloader remains a hardware-validation target. The planned resident USB-capable m-bootloader derivative is required for standalone access and preserves the unit key/reserve; an install over either original bootloader requires a separately validated transition.
 
 ## Hardware test result
 
@@ -86,7 +86,7 @@ P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980
 
 - `make phase7a-test`: standard package planner and full-chip NOR simulation across variable layouts; no named firmware profiles.
 - `make phase7a-ram`: experimental standard RAM installer, artifact `mashina-loader-standard-FWSC-EXPERIMENTAL`. [Scope and safety](docs/TESTING_STANDARD.md).
-- `make phase7b-test`: native VFAT directory, long filename, and short/long PLAY event tests.
+- `make phase7b-test`: native VFAT directory, long filename, quadrature SELECT, PLAY/OCT controls, viewport and NOR allowlist tests.
 - `make phase7b-ram`: standard RAM installer with original filename selection, artifact `mashina-loader-browser-FWSC-EXPERIMENTAL`. [Read-only hardware test procedure](docs/TESTING_BROWSER.md).
 - `make phase8-test`: loader image CRC/board/ABI, exact bounds and APP1 packaging checks.
 - `make phase8-ram`: matched USB bootstrap and actual `LOADER/LOADER.BIN` artifact, `mashina-loader-usb-chain-EXPERIMENTAL`.

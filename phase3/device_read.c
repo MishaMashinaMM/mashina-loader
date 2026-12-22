@@ -123,7 +123,7 @@ static uint8_t status(uint8_t op){
     select_single();spi_byte(op,0);uint8_t v=spi_byte(0xff,1);cs(1);return v;
 }
 int ml_device_check_write_ready(void){
-    if(!active||fault||write_jedec!=0x856014u||capacity!=ML_CAPACITY)return -1;
+    if(!active||fault||!ml_device_supported_write(write_jedec,capacity))return -1;
     uint8_t a=status(0x05),b=status(0x35);
     return fault||(a&0x7fu)||(b&0x40u)?-1:0;
 }

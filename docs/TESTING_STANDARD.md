@@ -4,7 +4,7 @@ This replaces the workflow of creating a firmware-specific experimental installe
 
 ## Scope
 
-- Old 1 MiB NOR (JEDEC 856014), FM-1 / MiniFM package identity, matching physical key, supported single-bank application structure. App extent is determined by validated `flash.bin` and PRCT metadata, not a fixed version-specific end.
+- Old 1 MiB NOR (JEDEC 856014) is write-enabled; new 1 MiB NOR (JEDEC B36014) is read-only pending physical validation. FM-1 / MiniFM package identity, matching physical key, supported single-bank application structure. App extent is determined by validated `flash.bin` and PRCT metadata, not a fixed version-specific end.
 - Raw application and explicitly addressed whole-sector type-101 resources are copied only within their validated ranges. Unknown and unaddressed members or resources, protected bounds and overlapping regions are refused. Embedded OTA program is not executed.
 - Boot flash 0x0000–0x3FFF and unit reserve 0xFF000–0xFFFFF are never writable. Unspecified sectors are not erased. This is a standard install, not an automatic firmware-specific clean reset; resources may overwrite old data and the new firmware may reinitialize storage on first boot.
 - Before writing: package integrity, key, geometry, device flash protection, complete fresh original 1 MiB backup, and a separate physical confirmation. All sectors are verified after writing. Source fingerprints and SHA-256 seals check consistency, not publisher authenticity; use a trusted compatible package.
@@ -18,4 +18,4 @@ This replaces the workflow of creating a firmware-specific experimental installe
 
 Not yet tested on physical hardware. Do not substitute this binary for an ordinary firmware package or install it permanently. The RAM harness still reads a chosen package copied as `LOADER/TEST.FWS` and a fresh exact same-unit backup copied as `LOADER/BEFORE.BIN` (1,048,576 bytes). This is a temporary test interface, not the planned native .fwsc filename browser. A future supervised test must establish recovery/risk and provide the full step-by-step procedure before proceeding. No additional SUM-1-specific hardware test is required.
 
-The final design calls for the resident USB bootstrap, selectable original .fwsc filenames, normal boot without a stick, and independent recovery. The standard writer itself does not depend on any MASHINA firmware being present.
+The final design calls for the resident USB bootstrap, selectable original .fwsc filenames, normal boot without a stick, and independent recovery. The current standard engine validates the standard boot head/key records, rather than relying on a particular musical firmware. Stock boot has been physically tested; verification with m-bootloader and its retained key/layout records is still required. The standard writer itself does not depend on any MASHINA firmware being present.

@@ -6,6 +6,8 @@
 #define MASHINA_HOST_TEST 1
 #include "reader.h"
 #include "browser.h"
+#define ML_STANDARD_INSTALL 1
+#include "../phase3/device_read.h"
 
 #define FAT 32u
 #define FATSZ 600u
@@ -162,21 +164,36 @@ static void bounds(void){
     assert(scan()==ML_BROWSER_AMBIGUOUS);
     puts("Missing/empty folder, IO error, bounded cycle, 32-file limit and alias ambiguity OK");
 }
-static void tick(ml_browser_keys *k,unsigned n,int down,ml_browser_event expected){
+static void tick(ml_browser_keys *k,unsigned n,unsigned buttons,unsigned enc,ml_browser_event expected){
     for(unsigned i=0;i<n;i++)
-        assert(ml_browser_tick(k,down)==(i+1u==n?expected:ML_KEY_NONE));
+        assert(ml_browser_tick(k,buttons,enc)==(i+1u==n?expected:ML_KEY_NONE));
 }
 static void keys(void){
     ml_browser_keys k={0};
-    tick(&k,200,1,ML_KEY_NONE);  /* initial mount press cannot select */
-    tick(&k,3,0,ML_KEY_NONE);
-    tick(&k,1,1,ML_KEY_NONE);tick(&k,1,0,ML_KEY_NONE); /* bounce */
-    tick(&k,20,1,ML_KEY_NONE);tick(&k,3,0,ML_KEY_NEXT);
-    tick(&k,40,0,ML_KEY_NONE);
-    tick(&k,102,1,ML_KEY_SELECT); /* threshold after debouncing */
-    memset(&k,0,sizeof k);tick(&k,12000,0,ML_KEY_TIMEOUT);
-    memset(&k,0,sizeof k);tick(&k,12000,1,ML_KEY_TIMEOUT);
-    puts("PLAY release gate, bounce, short next, long selection, idle timeouts OK");
+    tick(&k,200,1,0,ML_KEY_NONE);
+    tick(&k,12,0,0,ML_KEY_NONE);
+    tick(&k,1,0,0,ML_KEY_NONE);
+    /* CW 00->01->11->10->00, then CCW. */
+    tick(&k,1,0,1,ML_KEY_NONE);tick(&k,1,0,3,ML_KEY_NONE);
+    tick(&k,1,0,2,ML_KEY_NONE);tick(&k,1,0,0,ML_KEY_NEXT);
+    tick(&k,1,0,2,ML_KEY_NONE);tick(&k,1,0,3,ML_KEY_NONE);
+    tick(&k,1,0,1,ML_KEY_NONE);tick(&k,1,0,0,ML_KEY_PREV);
+    tick(&k,1,0,1,ML_KEY_NONE);tick(&k,1,0,0,ML_KEY_NONE); /* bounce */
+    tick(&k,1,0,3,ML_KEY_NONE);tick(&k,1,0,0,ML_KEY_NONE); /* invalid */
+    tick(&k,1,1,0,ML_KEY_NONE);tick(&k,1,0,0,ML_KEY_NONE);
+    tick(&k,20,1,0,ML_KEY_NONE);tick(&k,12,0,0,ML_KEY_SELECT);
+    tick(&k,20,2,0,ML_KEY_NONE);tick(&k,12,0,0,ML_KEY_PREV);
+    tick(&k,20,4,0,ML_KEY_NONE);tick(&k,12,0,0,ML_KEY_NEXT);
+    tick(&k,20,3,0,ML_KEY_NONE);tick(&k,12,0,0,ML_KEY_NONE);
+    assert(ml_browser_top(0,5)==0&&ml_browser_top(0,6)==1);
+    assert(ml_browser_top(4,3)==3&&ml_browser_top(26,0)==0);
+    assert(ml_device_supported_read(0x856014,1048576));
+    assert(ml_device_supported_read(0xb36014,1048576));
+    assert(!ml_device_supported_read(0xc86014,1048576));
+    assert(!ml_device_supported_read(0xb36014,2097152));
+    assert(ml_device_supported_write(0x856014,1048576));
+    assert(!ml_device_supported_write(0xb36014,1048576));
+    puts("SELECT clockwise/counterclockwise, bounce, PLAY release, OCT fallback, viewport, NOR gates OK");
 }
 int main(void){basic();crossing();length();invalid();bounds();keys();
     puts("All native FWSC browser tests passed");return 0;}

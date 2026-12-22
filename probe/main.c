@@ -83,9 +83,11 @@ static const uint8_t font[][7]={
 };
 static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;default:return 41;}}
 static uint16_t rowpixels[240*16] __attribute__((aligned(4)));
-static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){
+static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){
     unsigned h=8u*scale;uint16_t swap=(uint16_t)((color>>8)|(color<<8));
-    lcd_sync();memset(rowpixels,0,240u*h*2);
+    lcd_sync();uint16_t bgswap=(uint16_t)((bg>>8)|(bg<<8));
+    if(!bg)memset(rowpixels,0,240u*h*2);
+    else for(unsigned i=0;i<240u*h;i++)rowpixels[i]=bgswap;
     for(unsigned j=0;s[j]&&j<240u/(6u*scale);j++){
         const uint8_t *g=font[glyph(s[j])];
         for(unsigned r=0;r<7;r++)for(unsigned x=0;x<5;x++)if(g[r]&(16u>>x))
@@ -94,6 +96,7 @@ static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){
     }
     lcd_blit(0,y,240,h,rowpixels);lcd_sync();
 }
+static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){textline_bg(y,s,color,0,scale);}
 static void probe_status(const char *s){textline(112,s,0xffff,1);}
 __attribute__((noreturn)) static void result(const char *s,const char *why,int ok){
     fm1_usb_host_off();
@@ -258,7 +261,11 @@ __attribute__((noreturn)) static void inspect_success(void){
 #define PH(off) (*(volatile uint32_t *)(0x501c0u+(off)))
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
-    const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10), in=1u<<6;
+    const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10), in=(1u<<6)
+#ifdef ML_FWSC_BROWSER
+        |1u|(1u<<8)
+#endif
+        ;
     PA(0)&=~outs;PA(8)&=~outs;PA(8)|=in;PA(12)|=in;PA(16)|=in;PA(20)&=~in;
     PH(0)&=~((1u<<6)|(1u<<9));PH(8)&=~((1u<<6)|(1u<<9));
 }
@@ -280,30 +287,52 @@ static void browser_alias_line(char line[40],const ml_browser_file *f){
     while(f->alias[j]&&i<39u)line[i++]=f->alias[j++];
     line[i]=0;
 }
-static void browser_screen(uint32_t index,uint32_t count){
+/* SELECT's two contacts (PA0, cols 0/1), OCT keys (PA8, same cols).
+ * The shift words match the FM1 matrix HAL, including its auxiliary bits. */
+static unsigned browser_input(unsigned *enc){
+    shift(0xf7feu);fm1_delay_us(10);uint32_t a=~PA(4);
+    shift(0xeffdu);fm1_delay_us(10);uint32_t b=~PA(4);
+    *enc=((a&1u)<<1)|(b&1u);
+    return (unsigned)play_down()|((a&(1u<<8))?2u:0u)|((b&(1u<<8))?4u:0u);
+}
+static void browser_row(uint32_t index,uint32_t count,uint32_t top,uint32_t selected){
+    if(index<top||index>=top+ML_BROWSER_ROWS)return;
+    char line[41]={0};
+    if(index<count){
+        const char *name=browser_files[index].name;
+        unsigned n=0;while(name[n]&&n<ML_BROWSER_NAME-1u)n++;
+        if(n<=38u){for(unsigned i=0;i<n;i++)line[i+1u]=name[i];}
+        else {
+            for(unsigned i=0;i<30u;i++)line[i+1u]=name[i];
+            line[31]=line[32]=line[33]='.';
+            for(unsigned i=0;i<5u;i++)line[34u+i]=name[n-5u+i];
+        }
+        line[0]=' ';
+    }
+    unsigned y=100u+(index-top)*14u;
+    textline_bg(y,line,index==selected?0xffff:0xbdf7,index==selected?0x0340:0,1);
+}
+static void browser_selection(uint32_t index,uint32_t count,uint32_t top,uint32_t old,uint32_t oldtop){
+    char line[40],tail[40];
+    decimal_line(line,"FILE ",index+1u);decimal_line(tail," OF ",count);
+    unsigned i=0,j=0;while(line[i])i++;
+    while(tail[j]&&i<39u)line[i++]=tail[j++];
+    line[i]=0;textline(86,line,0xffff,1);
+    if(top!=oldtop||old>=count){
+        for(unsigned row=0;row<ML_BROWSER_ROWS;row++)browser_row(top+row,count,top,index);
+    }else{
+        browser_row(old,count,top,index);
+        browser_row(index,count,top,index);
+    }
+    browser_alias_line(line,&browser_files[index]);textline(184,line,0xbdf7,1);
+}
+static void browser_screen(uint32_t count){
     lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"SELECT FIRMWARE",0x07e0,2);
-    char line[40],tail[40];
-    decimal_line(line,"FILE ",index+1u);
-    decimal_line(tail," OF ",count);
-    unsigned i=0,j=0;
-    while(line[i])i++;
-    while(tail[j]&&i<39u)line[i++]=tail[j++];
-    line[i]=0;
-    textline(86,line,0xffff,1);
-    const ml_browser_file *f=&browser_files[index];
-    /* Full display name, not a truncation of the on-disk filename. */
-    unsigned off=0;
-    for(unsigned row=0;row<7u&&off<ML_BROWSER_NAME-1u&&f->name[off];row++){
-        unsigned n=0;
-        while(n<38u&&off<ML_BROWSER_NAME-1u&&f->name[off])line[n++]=f->name[off++];
-        line[n]=0;textline(96u+row*10u,line,0xffff,1);
-    }
-    browser_alias_line(line,f);textline(172,line,0xbdf7,1);
-    textline(190,"SHORT PLAY - NEXT FILE",0xffff,1);
-    textline(202,"HOLD PLAY UNTIL SCREEN CHANGES",0xffff,1);
-    textline(214,"120 SEC IDLE LIMIT",0xfd20,1);
-    textline(226,"POWER OFF TO CANCEL",0xfd20,1);
+    browser_selection(0,count,0,count,0);
+    textline(198,"SELECT / OCT +/- - BROWSE",0xffff,1);
+    textline(210,"PRESS AND RELEASE PLAY - CHECK",0xffff,1);
+    textline(222,"120 SEC IDLE / POWER OFF CANCEL",0xfd20,1);
 }
 __attribute__((noreturn)) static void browser_dry_run(void){
     ml_device_close();fm1_usb_host_off();
@@ -317,20 +346,34 @@ __attribute__((noreturn)) static void browser_dry_run(void){
     decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(120,line,0xffff,1);
     decimal_line(line,"CHANGE: ",inspect_plan.changed);textline(132,line,0xffff,1);
     textline(150,"DEVICE MATCH OK",0x07e0,1);
-    textline(162,"NO BEFORE.BIN - WRITE DISABLED",0xfd20,1);
+    textline(162,ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)?
+        "NO BEFORE.BIN - WRITE DISABLED":"NEW NOR - WRITE NOT VALIDATED",0xfd20,1);
     textline(174,"NO FLASH WRITES",0x07e0,1);
-    textline(194,"POWER OFF / ON TO EXIT",0xffff,1);
+    char jedec[]="JEDEC: 000000";const char hex[]="0123456789ABCDEF";
+    for(unsigned i=0;i<6;i++)jedec[7+i]=hex[(inspect_hw.jedec>>(20u-4u*i))&15u];
+    textline(186,jedec,0xbdf7,1);
+    textline(202,"POWER OFF / ON TO EXIT",0xffff,1);
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
 static const ml_browser_file *browser_select(uint32_t count){
     ml_browser_keys keys={0};
-    uint32_t index=0;browser_screen(index,count);
+    uint32_t index=0,top=0;browser_screen(count);
+    uint32_t last=fm1_ticks();
     for(;;){
-        ml_browser_event ev=ml_browser_tick(&keys,play_down());
+        unsigned enc,buttons=browser_input(&enc);
+        ml_browser_event ev=ml_browser_tick(&keys,buttons,enc);
         if(ev==ML_KEY_SELECT)return &browser_files[index];
-        if(ev==ML_KEY_NEXT){index=(index+1u==count)?0u:index+1u;browser_screen(index,count);}
-        if(ev==ML_KEY_TIMEOUT)result("TEST CANCELLED","NO FILE SELECTED",0);
-        fm1_wdt_feed();fm1_delay_ms(10);
+        if(ev==ML_KEY_NEXT||ev==ML_KEY_PREV){
+            uint32_t old=index,oldtop=top;
+            if(ev==ML_KEY_NEXT)index=(index+1u==count)?0u:index+1u;
+            else index=index?index-1u:count-1u;
+            top=ml_browser_top(top,index);
+            if(index!=old)browser_selection(index,count,top,old,oldtop);
+            last=fm1_ticks();
+        }
+        if((uint32_t)(fm1_ticks()-last)>=120u*1000000u*FM1_TICKS_PER_US)
+            result("TEST CANCELLED","NO FILE SELECTED",0);
+        fm1_wdt_feed();fm1_delay_ms(1);
     }
 }
 #endif
@@ -492,8 +535,7 @@ __attribute__((noreturn)) void probe_main(void){
     /* Initialize SPI before mounting USB; then prove simultaneous read
      * compatibility with the complete actual backup before write arming. */
     probe_status("CHECKING DEVICE FLASH");
-    if(ml_device_open(&inspect_hw)||inspect_hw.jedec!=0x856014u||
-       inspect_hw.capacity!=ML_CAPACITY){
+    if(ml_device_open(&inspect_hw)||!ml_device_supported_read(inspect_hw.jedec,inspect_hw.capacity)){
         ml_device_close();result("DEVICE REJECTED","UNSUPPORTED NOR OR EFUSE",0);
     }
 #endif
@@ -576,6 +618,9 @@ __attribute__((noreturn)) void probe_main(void){
     if(found||sie_fault||before_size!=ML_CAPACITY)
         result("BACKUP REJECTED","LOADER/BEFORE.BIN - 1 MIB",0);
 #endif
+    if(!ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)){
+        ml_device_close();result("WRITE DISABLED","NEW NOR - DRY RUN ONLY",0);
+    }
     sqfat_file_t before={&fat,before_first,before_first,0,before_size};
     install_context ictx={&file,&before};
 #ifdef PHASE4_PREFLIGHT_ONLY

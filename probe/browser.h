@@ -133,32 +133,52 @@ static ml_browser_rc ml_browser_scan(sqfat_t *fat,uint32_t c,ml_browser_file *fi
     return ML_BROWSER_IO;
 }
 
-/* Single tested hardware button: release on entry, short press/release moves
- * next, long hold selects. Sample every 10 ms; 3 samples debounce transitions.
- * The selection event alone never authorizes writes. */
-typedef enum {ML_KEY_NONE,ML_KEY_NEXT,ML_KEY_SELECT,ML_KEY_TIMEOUT} ml_browser_event;
+/* SELECT encoder 0: one detent is four transitions. Use the FM1
+ * input HAL's quadrature direction (0x4182 clockwise), but discard
+ * ambiguous two-state jumps rather than inventing motion. PLAY and
+ * optional OCT-/OCT+ are release-gated and debounced at ~1 ms. */
+typedef enum {ML_KEY_NONE,ML_KEY_NEXT,ML_KEY_PREV,ML_KEY_SELECT} ml_browser_event;
 typedef struct {
-    uint16_t idle,held;
-    uint8_t raw,stable,samples,ready;
+    uint8_t raw,stable,samples,ready,enc_started,enc_prev;
+    int8_t enc_sub;
 } ml_browser_keys;
-static ml_browser_event ml_browser_tick(ml_browser_keys *k,int down){
-    if(++k->idle>=12000u)return ML_KEY_TIMEOUT;
-    unsigned d=!!down;
+static ml_browser_event ml_browser_tick(ml_browser_keys *k,unsigned buttons,unsigned enc){
+    unsigned d=buttons&7u;
     if(d!=k->raw){k->raw=(uint8_t)d;k->samples=1;}
-    else if(k->samples<3u)k->samples++;
+    else if(k->samples<12u)k->samples++;
+    ml_browser_event event=ML_KEY_NONE;
     if(!k->ready){
-        if(!d&&k->samples==3u){k->ready=1;k->stable=0;k->held=0;}
-        return ML_KEY_NONE;
+        if(!d&&k->samples==12u){k->ready=1;k->stable=0;}
+        k->enc_started=0;return ML_KEY_NONE;
     }
-    if(k->samples==3u&&k->stable!=k->raw){
+    if(k->samples==12u&&k->stable!=k->raw){
+        unsigned prev=k->stable;
         k->stable=k->raw;
-        if(k->stable){k->held=0;k->idle=0;}
-        else {
-            unsigned held=k->held;k->held=0;
-            if(held>=3u){k->idle=0;return ML_KEY_NEXT;}
+        if(!k->stable){
+            if(prev==1u)event=ML_KEY_SELECT;
+            else if(prev==2u)event=ML_KEY_PREV;
+            else if(prev==4u)event=ML_KEY_NEXT;
         }
     }
-    if(k->stable&&d&&++k->held>=100u)return ML_KEY_SELECT;
+    /* Do not move the highlighted file while PLAY (or OCT) is held. */
+    if(d||k->stable||event!=ML_KEY_NONE){k->enc_started=0;return event;}
+    enc&=3u;
+    if(!k->enc_started){k->enc_started=1;k->enc_prev=(uint8_t)enc;k->enc_sub=0;return ML_KEY_NONE;}
+    if(enc==k->enc_prev)return ML_KEY_NONE;
+    unsigned idx=((unsigned)k->enc_prev<<2)|enc;
+    k->enc_prev=(uint8_t)enc;
+    if((0x4182u>>idx)&1u)k->enc_sub++;
+    else if((0x2814u>>idx)&1u)k->enc_sub--;
+    else k->enc_sub=0;
+    if(k->enc_sub>=4){k->enc_sub=0;return ML_KEY_NEXT;}
+    if(k->enc_sub<=-4){k->enc_sub=0;return ML_KEY_PREV;}
     return ML_KEY_NONE;
+}
+#define ML_BROWSER_ROWS 6u
+/* Keep the selected row visible, moving the viewport only at an edge. */
+static uint32_t ml_browser_top(uint32_t top,uint32_t selected){
+    if(selected<top)return selected;
+    if(selected>=top+ML_BROWSER_ROWS)return selected-ML_BROWSER_ROWS+1u;
+    return top;
 }
 #endif
