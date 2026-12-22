@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c physical one-sector erase/restore and normal boot passed; Phase 4d experimental full HYBRID installer (independent recovery unverified).** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c physical one-sector erase/restore and normal boot passed; Phase 4d full HYBRID-to-HYBRID USB installation passed on stock bootloader; generic cross-family support is next (independent recovery unverified).** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -48,7 +48,7 @@ At the owner's request the independent recovery check is postponed for an experi
 
 ## Phase 4d — first full application-only write (experimental)
 
-The P4c test passed including normal HYBRID reboot. A separate named P4d artifact is available only for the same backed-up physical FM1 and HYBRID-to-HYBRID clean installation. Independent recovery is unverified on stock bootloader: the owner must explicitly accept the risk before performing any writes. The stock boot and unit reserve remain never-writable. [Testing procedure and limitations](docs/TESTING_PHASE4D.md).
+The P4c test passed including normal HYBRID reboot. A separate named P4d artifact is available only for the same backed-up physical FM1 and HYBRID-to-HYBRID clean installation. Independent recovery is unverified on stock bootloader: the owner must explicitly accept the risk before performing any writes. Physical test passed: 127 app sectors written, four reset sectors erased, all 256 sectors verified, stock boot and reserve unchanged. HYBRID booted and played factory sounds after restart, consistent with the requested clean install. The stock boot and unit reserve remain never-writable. [Testing procedure and limitations](docs/TESTING_PHASE4D.md).
 
 ## Build and test
 

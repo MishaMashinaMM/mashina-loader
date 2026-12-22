@@ -23,3 +23,7 @@ The stock boot head [0,0x4000) and unit-specific reserve [0xFF000,0x100000) are 
 8. When INSTALL OK is displayed, power off, disconnect OTG/stick, power on normally; report the firmware version/ABOUT and basic audio, keys, knobs, MIDI.
 
 If INSTALL STOPPED appears after write confirmation, keep power stable until the terminal error screen, report exact reason/sector. The application may not be bootable; do not assume app-based PC download mode is available. Do not try further experimental writes. Preserve the full same-unit backup for recovery.
+
+## Physical hardware result — PASS
+
+Photos confirm BACKUP MATCH OK, APP TO WRITE: 127, RESET TO ERASE: 4, INSTALLING, VERIFYING ALL 256 SECTORS, and final INSTALL OK, APP WRITTEN: 127, RESET ERASED: 4, VERIFIED SECTORS: 256, BOOT AND RESERVE UNCHANGED, FULL BYTE READBACK OK. The user reported that HYBRID started normally after power cycle and played factory sounds instead of the former user sounds, as intended for the clean-install policy. This is the first full USB application installation on the physical FM1 with the stock bootloader. This does not establish other firmware-family compatibility, interrupted-write recovery, or a persistent bootloader install. The original pre-install full recovery backup remains private.
