@@ -23,3 +23,7 @@ Within 120 seconds of the prompt, disconnect PC USB, attach powered OTG + stick,
 ## Writer design (not yet authorized on hardware)
 
 A separate write-enabled compile-only target seals expected bytes with SHA-256 after FWSC CRCs and profile/device checks, gates arming on an additional explicit PLAY hold, refuses protected flash rather than modifying status registers, replaces only application range [0x4000,0x93000) plus four HYBRID reset-sector erases (0xD6000,0xD7000,0xFC000,0xFD000). App body first, reset sectors next, header last. Each erased/programmed sector is checked, and final verification covers every one of the 256 sectors, including untouched bootloader and final reserve. Source seals bind consistency, not publisher authenticity. Not atomic; no automatic rollback or updater-record cleanup. Hardware erase/program and interrupted-write recovery have not been verified. Do not run the writer until independent recovery is demonstrated.
+
+## Physical test result
+
+The stock-bootloader HYBRID test FM1 reported `BACKUP MATCH OK`, `APP TO WRITE: 127`, `RESET TO ERASE: 4`, `FULL BACKUP BYTE MATCH`, `USB AND FLASH READ OK`, `RECOVERY CHECK PENDING`, and `NO FLASH WRITES`. All 256 physical sectors matched the supplied full backup before any write, the application comparison agreed with P4a, and the preflight's read-only status checks passed. Independent hardware recovery remains the next gate. No device identity or private backup is included in this record.
