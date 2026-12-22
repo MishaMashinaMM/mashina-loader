@@ -261,11 +261,30 @@ static ml_browser_event ml_browser_tick(ml_browser_keys *k,unsigned buttons,unsi
     if(k->enc_sub<=-4){k->enc_sub=0;return ML_KEY_PREV;}
     return ML_KEY_NONE;
 }
-/* A new state object is used when the install confirmation appears.
- * Only a fresh debounced press AND release is accepted; a button already
- * held on entry or a bounced contact never confirms. No hold threshold. */
-static int ml_browser_confirm_tick(ml_browser_keys *k,int play){
-    return ml_browser_tick(k,(unsigned)!!play,0)==ML_KEY_SELECT;
+/* Independent dialog input. A fresh all-keys-released interval is required.
+ * PLAY confirms only as a complete, distinct press/release. OCT +/- goes
+ * back, including a mixed PLAY/OCT gesture: never interpret a chord as a
+ * destructive confirmation. Timeout wins even if PLAY is still held. */
+#define ML_BROWSER_DIALOG_TIMEOUT_MS 120000u
+typedef enum {ML_DIALOG_WAIT=0,ML_DIALOG_INSTALL,ML_DIALOG_BACK,ML_DIALOG_TIMEOUT} ml_browser_dialog_event;
+typedef struct {ml_browser_keys keys;uint8_t gesture;} ml_browser_dialog_keys;
+static ml_browser_dialog_event ml_browser_dialog_tick(ml_browser_dialog_keys *dialog,
+                                                       unsigned buttons,uint32_t elapsed_ms,
+                                                       int allow_install){
+    if(elapsed_ms>=ML_BROWSER_DIALOG_TIMEOUT_MS)return ML_DIALOG_TIMEOUT;
+    ml_browser_keys *k=&dialog->keys;
+    unsigned d=buttons&7u,was_ready=k->ready,was_stable=k->stable;
+    if(was_ready&&d)dialog->gesture|=(uint8_t)d;
+    (void)ml_browser_tick(k,d,0);
+    if(!was_ready){dialog->gesture=0;return ML_DIALOG_WAIT;}
+    if(!d&&!k->stable&&k->samples==12u){
+        unsigned gesture=dialog->gesture;dialog->gesture=0;
+        if(was_stable){
+            if(gesture&6u)return ML_DIALOG_BACK;
+            if(gesture==1u&&allow_install)return ML_DIALOG_INSTALL;
+        }
+    }
+    return ML_DIALOG_WAIT;
 }
 #define ML_BROWSER_ROWS 6u
 /* Keep the selected row visible, moving the viewport only at an edge. */

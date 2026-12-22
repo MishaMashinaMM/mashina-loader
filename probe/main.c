@@ -278,20 +278,9 @@ static int confirm_hold(unsigned hold_ticks){
     return 0;
 }
 #ifdef ML_FWSC_BROWSER
-/* Confirmation is a new independent PLAY press/release after the validated
- * target and full-backup match are displayed. The browser selection event
- * cannot carry over. The existing 120-second cancellation remains. */
-static int confirm_play_press(void){
-    ml_browser_keys keys={0};
-    uint32_t start=fm1_ticks();
-    while((uint32_t)(fm1_ticks()-start)<120u*1000000u*FM1_TICKS_PER_US){
-        if(ml_browser_confirm_tick(&keys,play_down()))return 1;
-        fm1_wdt_feed();fm1_delay_ms(1);
-    }
-    return 0;
-}
 static ml_browser_page browser_page;
 static const ml_browser_file *browser_selected;
+static uint32_t browser_index,browser_view_top;
 static void browser_alias_line(char line[40],const ml_browser_file *f){
     const char prefix[]="ALIAS: ";
     unsigned i=0,j=0;
@@ -306,6 +295,26 @@ static unsigned browser_input(unsigned *enc){
     shift(0xeffdu);fm1_delay_us(10);uint32_t b=~PA(4);
     *enc=((a&1u)<<1)|(b&1u);
     return (unsigned)play_down()|((a&(1u<<8))?2u:0u)|((b&(1u<<8))?4u:0u);
+}
+/* Keep transport and SPI reader alive on a harmless pre-write cancellation.
+ * The next attempt will parse and compare everything again. */
+static ml_browser_dialog_event browser_dialog_wait(int allow_install){
+    ml_browser_dialog_keys dialog={0};
+    uint32_t start=fm1_ticks();
+    for(;;){
+        unsigned enc,buttons=browser_input(&enc);
+        uint32_t elapsed=(uint32_t)(fm1_ticks()-start)/(1000u*FM1_TICKS_PER_US);
+        ml_browser_dialog_event ev=ml_browser_dialog_tick(&dialog,buttons,elapsed,allow_install);
+        if(ev!=ML_DIALOG_WAIT)return ev;
+        fm1_wdt_feed();fm1_delay_ms(1);
+    }
+}
+static void browser_discard_preflight(void){
+    /* Never keep a prepared install or write permission across a return. */
+    ml_device_disarm();
+    memset(&install_state,0,sizeof install_state);
+    memset(&inspect_plan,0,sizeof inspect_plan);
+    browser_selected=0;
 }
 static void browser_row(uint32_t index,uint32_t count,uint32_t top,uint32_t selected){
     if(index<top||index>=top+ML_BROWSER_ROWS)return;
@@ -338,16 +347,16 @@ static void browser_selection(uint32_t index,uint32_t count,uint32_t top,uint32_
     }
     browser_alias_line(line,&browser_page.files[index-browser_page.base]);textline(184,line,0xbdf7,1);
 }
-static void browser_screen(uint32_t count){
+static void browser_screen(uint32_t index,uint32_t count,uint32_t top){
     lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"SELECT FIRMWARE",0x07e0,2);
-    browser_selection(0,count,0,count,0);
+    browser_selection(index,count,top,count,top);
     textline(198,"SELECT / OCT +/- - BROWSE",0xffff,1);
     textline(210,"PRESS AND RELEASE PLAY - CHECK",0xffff,1);
-    textline(222,"120 SEC IDLE / POWER OFF CANCEL",0xfd20,1);
+    textline(222,"POWER OFF TO EXIT",0xfd20,1);
 }
-__attribute__((noreturn)) static void browser_dry_run(void){
-    ml_device_close();fm1_usb_host_off();
+static void browser_dry_run(void){
+    ml_device_disarm();
     lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"DRY RUN OK",0x07e0,2);
     char line[40],id[33];memcpy(id,inspect_info.identity,sizeof id);
@@ -363,8 +372,10 @@ __attribute__((noreturn)) static void browser_dry_run(void){
     char jedec[]="JEDEC: 000000";const char hex[]="0123456789ABCDEF";
     for(unsigned i=0;i<6;i++)jedec[7+i]=hex[(inspect_hw.jedec>>(20u-4u*i))&15u];
     textline(186,jedec,0xbdf7,1);
-    textline(202,"POWER OFF / ON TO EXIT",0xffff,1);
-    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+    textline(202,"OCT +/- - BACK TO LIST",0xffff,1);
+    textline(214,"120 SEC - AUTO BACK TO LIST",0xffff,1);
+    textline(226,"POWER OFF TO EXIT",0xfd20,1);
+    (void)browser_dialog_wait(0); /* PLAY never authorizes a dry run. */
 }
 static void browser_check(ml_browser_rc rc){
     if(rc==ML_BROWSER_AMBIGUOUS)result("READ FAILED","AMBIGUOUS FILE ENTRIES",0);
@@ -372,9 +383,9 @@ static void browser_check(ml_browser_rc rc){
     if(rc!=ML_BROWSER_OK||sie_fault)result("READ FAILED","BAD DIRECTORY CHAIN",0);
 }
 static const ml_browser_file *browser_select(sqfat_t *fat,uint32_t root){
-    uint32_t count=browser_page.total,index=0,top=0;
-    ml_browser_keys keys={0};browser_screen(count);
-    uint32_t last=fm1_ticks();
+    uint32_t count=browser_page.total,index=browser_index,top=browser_view_top;
+    if(!ml_browser_contains(&browser_page,index))browser_check(ML_BROWSER_CHANGED);
+    ml_browser_keys keys={0};browser_screen(index,count,top);
     for(;;){
         unsigned enc,buttons=browser_input(&enc);
         ml_browser_event ev=ml_browser_tick(&keys,buttons,enc);
@@ -382,6 +393,7 @@ static const ml_browser_file *browser_select(sqfat_t *fat,uint32_t root){
             const ml_browser_file *selected=&browser_page.files[index-browser_page.base];
             textline(198,"RECHECKING FILE ENTRY",0xffff,1);
             browser_check(ml_browser_validate(fat,root,selected,count));
+            browser_index=index;browser_view_top=top;
             return selected;
         }
         if(ev==ML_KEY_NEXT||ev==ML_KEY_PREV){
@@ -412,10 +424,7 @@ static const ml_browser_file *browser_select(sqfat_t *fat,uint32_t root){
                 if(top<browser_page.base)top=browser_page.base;
                 if(index!=old)browser_selection(index,count,top,old,oldtop);
             }
-            last=fm1_ticks();
         }
-        if((uint32_t)(fm1_ticks()-last)>=120u*1000000u*FM1_TICKS_PER_US)
-            result("TEST CANCELLED","NO FILE SELECTED",0);
         fm1_wdt_feed();fm1_delay_ms(1);
     }
 }
@@ -595,6 +604,10 @@ __attribute__((noreturn)) void probe_main(void){
         result("READ FAILED","MISSING /FIRMWARE FOLDER",0);
     browser_check(ml_browser_load(&fat,firmware_dir,&browser_page,0,0));
     if(!browser_page.total)result("NO FWSC FILES","COPY .FWSC INTO /FIRMWARE",0);
+    /* On timeout or explicit back, re-enter the browser, not the RAM
+     * bootstrap. Any subsequent selection constructs fresh file handles
+     * and repeats package, hardware, plan and backup validation. */
+    for(;;){
     browser_selected=browser_select(&fat,firmware_dir);
     first=browser_selected->first;size=browser_selected->size;
     if(!sf_cluster(&fat,first)||!size||size>FWSC_MAX_BYTES)
@@ -651,10 +664,10 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef ML_FWSC_BROWSER
     uint32_t ignored_size=0;
     int found=probe_find(&fat,fat.root,"LOADER     ",1,&folder,&ignored_size);
-    if(found==1&&!sie_fault)browser_dry_run();
+    if(found==1&&!sie_fault){browser_dry_run();browser_discard_preflight();continue;}
     if(found||sie_fault)result("BACKUP REJECTED","INVALID LOADER DIRECTORY",0);
     found=probe_find(&fat,folder,"BEFORE  BIN",0,&before_first,&before_size);
-    if(found==1&&!sie_fault)browser_dry_run();
+    if(found==1&&!sie_fault){browser_dry_run();browser_discard_preflight();continue;}
     if(found||sie_fault||before_size!=ML_CAPACITY)
         result("BACKUP REJECTED","LOADER/BEFORE.BIN - 1 MIB",0);
 #endif
@@ -724,19 +737,25 @@ __attribute__((noreturn)) void probe_main(void){
 #endif /* one sector */
 #ifdef ML_FWSC_BROWSER
     textline(144,"PRESS AND RELEASE PLAY TO INSTALL",0xffff,1);
+    textline(156,"OCT +/- - BACK TO LIST",0xffff,1);
+    textline(168,"120 SEC - AUTO BACK TO LIST",0xffff,1);
+    textline(180,"DO NOT REMOVE USB AFTER START",0xfd20,1);
 #else
     textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
-#endif
     textline(158,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
     textline(170,"DO NOT REMOVE USB AFTER START",0xfd20,1);
+#endif
 #ifdef ML_STANDARD_INSTALL
     if(inspect_hw.jedec==0xb36014u){
-        textline(184,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
-        textline(196,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
+        textline(194,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
+        textline(206,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
     }
 #endif
 #ifdef ML_FWSC_BROWSER
-    if(!confirm_play_press()){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
+    if(browser_dialog_wait(1)!=ML_DIALOG_INSTALL){
+        browser_discard_preflight();
+        continue;
+    }
 #else
     if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
 #endif
@@ -769,6 +788,10 @@ __attribute__((noreturn)) void probe_main(void){
     if(install_end(&file)||install_end(&before))install_failed("BAD FINAL FILE CHAIN");
     ml_device_close();
 #endif /* PHASE4_PREFLIGHT_ONLY */
+#ifdef ML_FWSC_BROWSER
+    break; /* Only a completed actual install exits the selection loop. */
+    }
+#endif
 #elif defined(PHASE3_DEVICE)
     // The stick is fully checked; stop USB host before touching SPI0.
     fm1_usb_host_off();probe_status("CHECKING DEVICE FLASH AND KEY");

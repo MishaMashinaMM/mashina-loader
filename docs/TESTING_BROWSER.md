@@ -16,8 +16,8 @@ This is the same common package-driven engine as P7a, now with a real FAT32 file
 
 6. Wait for **MASHINA LOADER P7B**. Do NOT turn off FM1. Disconnect the PC USB cable. Connect the powered OTG adapter with the prepared stick. Within the first 120-second timeout, hold PLAY for approximately one second, then release it completely.
 7. Wait for SELECT FIRMWARE. The screen shows six filenames at once, the selected row highlighted, its short alias and position. Turn SELECT clockwise to advance, counterclockwise to go back. OCT+/OCT- are alternative browse controls. The list wraps and scrolls, loading additional 12-entry alphabetical batches automatically. There is no fixed 32-file cap. Release PLAY completely after the initial prompt.
-8. Choose any one of the packages, press PLAY once briefly and release it completely. This begins the package/device checks. The inactivity timeout is 120 seconds. Selection does NOT flash anything.
-9. Wait for DRY RUN OK, DEVICE MATCH OK, NO BEFORE.BIN - WRITE DISABLED, NO FLASH WRITES. Report the screen. Application, resource and change counts depend on the selected package; different counts are normal. If rejected, report the exact message. Do not perform a write test yet.
+8. Choose any one of the packages, press PLAY once briefly and release it completely. This begins the package/device checks. The browser has no idle timeout. Selection does NOT flash anything.
+9. Wait for DRY RUN OK, DEVICE MATCH OK, NO BEFORE.BIN - WRITE DISABLED, NO FLASH WRITES. Report the screen. Application, resource and change counts depend on the selected package; different counts are normal. Press and release either OCT button to return to the same highlighted file, or wait 120 seconds for automatic return. Select again with PLAY to repeat verification. If rejected, report the exact message. Do not perform a write test yet.
 10. Power FM1 off, disconnect OTG and stick, then power it on normally. The musical firmware should remain unchanged.
 
 ## Actual installation is a separate experimental gate

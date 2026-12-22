@@ -261,24 +261,57 @@ static void keys(void){
     assert(!ml_device_supported_write(0x856014,2097152));
     puts("SELECT clockwise/counterclockwise, bounce, PLAY release, OCT fallback, viewport, NOR gates OK");
 }
+static void dialog_ticks(ml_browser_dialog_keys *k,unsigned n,unsigned buttons,int allow,
+                         ml_browser_dialog_event expected){
+    for(unsigned i=0;i<n;i++)
+        assert(ml_browser_dialog_tick(k,buttons,0,allow)==(i+1u==n?expected:ML_DIALOG_WAIT));
+}
 static void confirmation(void){
-    ml_browser_keys k={0};
-    /* The previous selection/hold cannot confirm merely by releasing. */
-    for(unsigned i=0;i<100;i++)assert(!ml_browser_confirm_tick(&k,1));
-    for(unsigned i=0;i<12;i++)assert(!ml_browser_confirm_tick(&k,0));
-    /* Contact bounce, then a short normal press/release (no two-second hold). */
-    assert(!ml_browser_confirm_tick(&k,1));assert(!ml_browser_confirm_tick(&k,0));
-    for(unsigned i=0;i<30;i++)assert(!ml_browser_confirm_tick(&k,1));
-    for(unsigned i=0;i<11;i++)assert(!ml_browser_confirm_tick(&k,0));
-    assert(ml_browser_confirm_tick(&k,0));
-    for(unsigned i=0;i<100;i++)assert(!ml_browser_confirm_tick(&k,0));
-    /* A fresh screen already released: still requires a distinct press. */
+    ml_browser_dialog_keys k={0};
+    /* Held on entry cannot confirm by merely releasing. */
+    dialog_ticks(&k,100,1,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,1,1,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT); /* bounce */
+    dialog_ticks(&k,30,1,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_INSTALL);
+    dialog_ticks(&k,100,0,1,ML_DIALOG_WAIT);
+    for(unsigned oct=2;oct<=4;oct+=2){
+        memset(&k,0,sizeof k);
+        dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT);
+        dialog_ticks(&k,20,oct,1,ML_DIALOG_WAIT);
+        dialog_ticks(&k,12,0,1,ML_DIALOG_BACK);
+    }
+    /* A chord, including releasing OCT before PLAY, cannot install. */
     memset(&k,0,sizeof k);
-    for(unsigned i=0;i<50;i++)assert(!ml_browser_confirm_tick(&k,0));
-    for(unsigned i=0;i<12;i++)assert(!ml_browser_confirm_tick(&k,1));
-    for(unsigned i=0;i<11;i++)assert(!ml_browser_confirm_tick(&k,0));
-    assert(ml_browser_confirm_tick(&k,0));
-    puts("Independent single PLAY confirmation, held-button release gate and bounce OK");
+    dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,20,3,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,20,1,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_BACK);
+    /* Exact timeout while released or held, never a flash authorization. */
+    memset(&k,0,sizeof k);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT);
+    assert(ml_browser_dialog_tick(&k,0,119999,1)==ML_DIALOG_WAIT);
+    assert(ml_browser_dialog_tick(&k,0,120000,1)==ML_DIALOG_TIMEOUT);
+    memset(&k,0,sizeof k);
+    dialog_ticks(&k,12,0,1,ML_DIALOG_WAIT);
+    dialog_ticks(&k,20,1,1,ML_DIALOG_WAIT);
+    assert(ml_browser_dialog_tick(&k,1,120000,1)==ML_DIALOG_TIMEOUT);
+    ml_browser_keys list={0};
+    tick(&list,20,1,0,ML_KEY_NONE);
+    tick(&list,12,0,0,ML_KEY_NONE); /* timed-out held PLAY release is suppressed */
+    tick(&list,130000,0,0,ML_KEY_NONE); /* list remains usable indefinitely */
+    tick(&list,20,1,0,ML_KEY_NONE);
+    tick(&list,12,0,0,ML_KEY_SELECT);
+    /* Dry run never installs; OCT and timeout still go back. */
+    memset(&k,0,sizeof k);
+    dialog_ticks(&k,12,0,0,ML_DIALOG_WAIT);
+    dialog_ticks(&k,20,1,0,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,0,ML_DIALOG_WAIT);
+    dialog_ticks(&k,20,4,0,ML_DIALOG_WAIT);
+    dialog_ticks(&k,12,0,0,ML_DIALOG_BACK);
+    assert(ml_browser_dialog_tick(&k,0,120000,0)==ML_DIALOG_TIMEOUT);
+    puts("Independent PLAY confirmation, OCT back, chord rejection, timeout, fresh browser and dry run OK");
 }
 int main(void){basic();crossing();length();invalid();bounds();pagination();keys();confirmation();
     puts("All native FWSC browser tests passed");return 0;}
