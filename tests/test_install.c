@@ -8,7 +8,7 @@
 static struct {
     uint8_t flash[ML_CAPACITY],before[ML_CAPACITY],source[FWSC_PLAN_END];
     uint32_t erased[ML_SECTORS],pages,erase_count,fail_erase,fail_program,corrupt_page;
-    int source_fail;
+    int source_fail,probe;
 } t;
 static ml_install s;
 static int source(void *ctx,uint32_t a,uint8_t *d){
@@ -23,12 +23,14 @@ static int flash(void *ctx,uint32_t a,uint8_t *d,uint32_t n){
 }
 static int erase(void *ctx,uint32_t a){
     (void)ctx;assert(ml_install_app(a)||ml_install_reset(a));
+    if(t.probe)assert(a==ML_PROBE_ADDR);
     if(t.fail_erase==a)return -1;
     assert(!t.erased[a/ML_SECTOR]);t.erased[a/ML_SECTOR]=++t.erase_count;
     memset(t.flash+a,0xff,ML_SECTOR);return 0;
 }
 static int program(void *ctx,uint32_t a,const uint8_t *d){
-    (void)ctx;assert(!(a&(ML_PAGE-1))&&ml_install_app(a&~(ML_SECTOR-1)));
+    (void)ctx;assert(!(a&(ML_PAGE-1)));
+    if(t.probe)assert((a&~(ML_SECTOR-1))==ML_PROBE_ADDR);else assert(ml_install_app(a&~(ML_SECTOR-1)));
     if(t.fail_program==a)return -1;
     for(unsigned j=0;j<ML_PAGE;j++){assert((t.flash[a+j]&d[j])==d[j]);t.flash[a+j]&=d[j];}
     if(t.corrupt_page==a)t.flash[a]^=1;
@@ -102,6 +104,23 @@ int main(void){
     t.before[0xff000]^=1;
     assert(ml_install_verify(&io,&s)==ML_INSTALL_CHANGED_SOURCE&&s.verified<256);
     puts("Changed preserved-data source caught");
-    puts("All 10 installation tests passed");
+    setup();t.probe=1;prepared();
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_OK&&s.verified==256);
+    assert(t.erase_count==1&&t.erased[ML_PROBE_ADDR/ML_SECTOR]==1&&t.pages==16);
+    assert(!memcmp(t.flash,t.before,ML_CAPACITY));
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_STATE);
+    puts("Single-sector erase + restore preserves every flash byte");
+    setup();t.probe=1;prepared();t.before[ML_PROBE_ADDR]^=1;
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_CHANGED_SOURCE&&!t.erase_count);
+    puts("Single-sector changed recovery source refused");
+    setup();t.probe=1;prepared();t.fail_program=ML_PROBE_ADDR;
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_PROGRAM&&t.erase_count==1&&!s.executed);
+    assert(!memcmp(t.flash,t.before,ML_PROBE_ADDR));
+    assert(!memcmp(t.flash+ML_PROBE_ADDR+ML_SECTOR,t.before+ML_PROBE_ADDR+ML_SECTOR,ML_CAPACITY-ML_PROBE_ADDR-ML_SECTOR));
+    puts("Single-sector program failure cannot touch other sectors");
+    setup();t.probe=1;prepared();t.flash[0x10]^=1;
+    assert(ml_probe_restore(&io,&s)==ML_INSTALL_READBACK&&!s.executed);
+    puts("Post-restore full-flash mismatch caught");
+    puts("All 14 installation and single-sector tests passed");
     return 0;
 }

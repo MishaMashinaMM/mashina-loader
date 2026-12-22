@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; writer withheld pending independent recovery.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 3c physical target comparison passed; Phase 4a hardware dry run passed and a verified full backup reported; Phase 4b physical full-backup preflight passed; Phase 4c one-sector erase/restore experiment; full writer withheld pending recovery decision.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe (the separately compiled Phase 4b writer is not distributed), no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -42,10 +42,15 @@ The first plan is deliberately limited to the known HYBRID clean-install layout 
 
 The distributed Phase 4b probe is read-only and compares the complete backup against physical flash while USB is active. Hardware test passed: exact full backup match, 127 application sectors to write, four reset sectors to erase, USB and flash read OK. No writes. The compile-only writer is limited to the tested JEDEC 856014 / HYBRID profile and requires a byte-exact full per-unit backup, a full preflight and a separate second PLAY hold. Stock bootloader REC recovery is not established; **do not run the write-enabled build.** It writes only the known HYBRID app/reset sectors and verifies all 256 physical flash sectors against the package or backup. This is experimental; power interruption may need PC recovery. No bootloader modification. [Phase 4b test instructions](docs/TESTING_PHASE4B.md).
 
+## Phase 4c — constrained sector write test
+
+At the owner's request the independent recovery check is postponed for an experimental one-sector erase/restore only. Both NOR erase and page-program paths are constrained at compile time to HYBRID reset sector 0xD6000. All 256 sectors must match the original backup after restoration. Full install and bootloader replacement remain separate gates. [Test instructions](docs/TESTING_PHASE4C.md).
+
 ## Build and test
 
 - `make test`: host-side read-only FAT32 tests (ASan/UBSan).
 - `make cross TOOLCHAIN=/path/to/pi32v2-llvm`: real FM1 RAM probe + matching fixture, with ELF RAM bounds checks. The pinned cross-toolchain is configured in GitHub Actions.
+- `make phase4c-ram`: constrained physical single-sector test, requires matching backup and confirmation.
 - `make phase4b-writer-check`: writer cross-link/size check only; do not run.
 - `make phase4b-test`: simulated NOR controlled-install tests.
 - `make phase4b-ram TOOLCHAIN=/path/to/pi32v2-llvm`: read-only full-backup preflight RAM artifact.

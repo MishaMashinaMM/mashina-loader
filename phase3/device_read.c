@@ -152,14 +152,22 @@ static int write_complete(void){
 }
 int ml_device_erase(void *ctx,uint32_t a){
     (void)ctx;
+#ifdef ML_DEVICE_ONE_SECTOR
+    if(a!=ML_PROBE_ADDR)return -1;
+#else
     if(!ml_install_app(a)&&!ml_install_reset(a))return -1;
+#endif
     if(write_enable())return -1;
     select_single();spi_byte(0x20,0);address24(a);cs(1);
     return write_complete();
 }
 int ml_device_program(void *ctx,uint32_t a,const uint8_t *page){
     (void)ctx;
+#ifdef ML_DEVICE_ONE_SECTOR
+    if((a&(ML_PAGE-1))||(a&~(ML_SECTOR-1))!=ML_PROBE_ADDR||!page)return -1;
+#else
     if((a&(ML_PAGE-1))||!ml_install_app(a&~(ML_SECTOR-1))||!page)return -1;
+#endif
     if(write_enable())return -1;
     select_single();spi_byte(0x02,0);address24(a);
     for(unsigned i=0;i<ML_PAGE&&!fault;i++)spi_byte(page[i],0);

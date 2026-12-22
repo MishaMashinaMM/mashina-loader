@@ -200,3 +200,20 @@ build/phase4b-preflight.elf: build/start.o build/phase4b-preflight-probe.o build
 build/phase4b-preflight-artifact/mashina-loader-phase4b-preflight-ram.bin: build/phase4b-preflight.elf
 	mkdir -p build/phase4b-preflight-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+.PHONY: phase4c-ram
+phase4c-ram: build/phase4c-artifact/mashina-loader-phase4c-one-sector-ram.bin
+	python3 tools/check_elf.py build/phase4c.elf build/phase4c-artifact/mashina-loader-phase4c-one-sector-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE4C.md build/phase4c-artifact/READ-ME-FIRST.md
+	(cd build/phase4c-artifact && sha256sum mashina-loader-phase4c-one-sector-ram.bin > SHA256SUMS)
+build/phase4c-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h phase4/install.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_ONE_SECTOR=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase4c-device.o: phase3/device_read.c phase3/device_read.h phase4/install.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -Iphase4 -DML_DEVICE_WRITE=1 -DML_DEVICE_ONE_SECTOR=1 -c $< -o $@
+build/phase4c.elf: build/start.o build/phase4c-probe.o build/phase3-fwsc.o build/phase4c-device.o build/phase4b-install.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase4c.map -o $@ $(filter %.o,$^)
+build/phase4c-artifact/mashina-loader-phase4c-one-sector-ram.bin: build/phase4c.elf
+	mkdir -p build/phase4c-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

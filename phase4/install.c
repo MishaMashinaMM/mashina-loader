@@ -23,6 +23,7 @@ ml_install_rc ml_install_prepare(const ml_install_io *io,ml_install *s){
         if(io->backup(io->ctx,a,s->staged,ML_SECTOR))return ML_INSTALL_BACKUP;
         if(io->flash(io->ctx,a,s->readback,ML_SECTOR))return ML_INSTALL_FLASH;
         if(memcmp(s->staged,s->readback,ML_SECTOR))return ML_INSTALL_BACKUP_MISMATCH;
+        ml_sha256(s->staged,ML_SECTOR,s->original_digest[a/ML_SECTOR]);
         if(ml_install_app(a)){
             if(io->source(io->ctx,a,s->staged))return ML_INSTALL_SOURCE;
             if(memcmp(s->staged,s->readback,ML_SECTOR))s->changed++;else s->matching++;
@@ -81,6 +82,36 @@ ml_install_rc ml_install_verify(const ml_install_io *io,ml_install *s){
         s->verified++;
     }
     return ML_INSTALL_OK;
+}
+static int original_matches(ml_install *s,uint32_t a){
+    uint8_t hash[32];ml_sha256(s->staged,ML_SECTOR,hash);
+    return !memcmp(hash,s->original_digest[a/ML_SECTOR],32);
+}
+ml_install_rc ml_probe_restore(const ml_install_io *io,ml_install *s){
+    if(!s->prepared||s->started)return ML_INSTALL_STATE;
+    s->started=1;s->at=ML_PROBE_ADDR;s->verified=0;
+    /* Re-read sealed original bytes, require nonblank target to exercise
+     * both erase and programming. No app, boot, or other reset writes. */
+    if(io->backup(io->ctx,ML_PROBE_ADDR,s->staged,ML_SECTOR))return ML_INSTALL_BACKUP;
+    if(!original_matches(s,ML_PROBE_ADDR))return ML_INSTALL_CHANGED_SOURCE;
+    if(io->flash(io->ctx,ML_PROBE_ADDR,s->readback,ML_SECTOR))return ML_INSTALL_FLASH;
+    if(memcmp(s->staged,s->readback,ML_SECTOR))return ML_INSTALL_BACKUP_MISMATCH;
+    if(blank(s->staged,ML_SECTOR))return ML_INSTALL_STATE;
+    if(io->progress)io->progress(io->ctx,ML_PROBE_ADDR);
+    if(io->erase(io->ctx,ML_PROBE_ADDR))return ML_INSTALL_ERASE;
+    if(io->flash(io->ctx,ML_PROBE_ADDR,s->readback,ML_SECTOR)||!blank(s->readback,ML_SECTOR))return ML_INSTALL_READBACK;
+    for(uint32_t p=0;p<ML_SECTOR;p+=ML_PAGE)
+        if(!blank(s->staged+p,ML_PAGE)&&io->program(io->ctx,ML_PROBE_ADDR+p,s->staged+p))return ML_INSTALL_PROGRAM;
+    if(io->flash(io->ctx,ML_PROBE_ADDR,s->readback,ML_SECTOR)||memcmp(s->staged,s->readback,ML_SECTOR))return ML_INSTALL_READBACK;
+    if(io->progress)io->progress(io->ctx,ML_CAPACITY);
+    for(uint32_t a=0;a<ML_CAPACITY;a+=ML_SECTOR){
+        s->at=a;
+        if(io->backup(io->ctx,a,s->staged,ML_SECTOR))return ML_INSTALL_BACKUP;
+        if(!original_matches(s,a))return ML_INSTALL_CHANGED_SOURCE;
+        if(io->flash(io->ctx,a,s->readback,ML_SECTOR)||memcmp(s->staged,s->readback,ML_SECTOR))return ML_INSTALL_READBACK;
+        s->verified++;
+    }
+    s->executed=1;return ML_INSTALL_OK;
 }
 const char *ml_install_error(ml_install_rc rc){
     switch(rc){

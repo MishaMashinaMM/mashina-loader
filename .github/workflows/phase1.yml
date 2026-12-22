@@ -116,3 +116,14 @@ jobs:
           name: mashina-loader-phase4b-PREFLIGHT-ONLY
           path: build/phase4b-preflight-artifact/
           if-no-files-found: error
+      - name: Build Phase 4c constrained single-sector erase and restore test
+        run: |
+          set -o pipefail
+          make phase4c-ram 2>&1 | tee phase4c-build-log.txt
+          cp phase4c-build-log.txt build/phase4c-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase4c-artifact/SOURCE-COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase4c-ONE-SECTOR-TEST
+          path: build/phase4c-artifact/
+          if-no-files-found: error
