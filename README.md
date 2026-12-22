@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 7a — one standard, package-driven installer.** Successful on-device tests: RAM USB execution, stock-bootloader HYBRID reinstallation, HYBRID → MASHINA installation, and MASHINA project save/load after reboot. SUM-1 passed the read-only device check; its dedicated write test is discontinued. The new common engine has passed host simulation but is not yet physically validated. Permanent cold-boot USB access is a separate milestone.
+**Current milestone: Phase 7b — native FWSC filename selection and the standard package-driven installer.** Successful on-device tests: RAM USB execution, stock-bootloader HYBRID reinstallation, HYBRID → MASHINA installation, and MASHINA project save/load after reboot. SUM-1 passed the read-only device check; its dedicated write test is discontinued. The P7a common engine passed host simulation and the FM1 cross-build. The P7b browser has passed host tests; physical validation of the new engine and browser is pending. Permanent cold-boot USB access is a separate milestone.
 
 ## Standard installer
 
@@ -14,7 +14,7 @@ The common installer derives its sector plan from the validated FM1 package, not
 - Preserve all sectors outside the package's allowed ranges; no inferred format, migration or extra reset. This mirrors standard desktop flashing rather than promising that arbitrary old project/sample data will work in the new firmware.
 - Protect the boot head and final per-unit reserve, require exact full-chip backup preflight and a separate physical write confirmation, read back all 256 sectors.
 
-The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. It still uses `LOADER/TEST.FWS` and `LOADER/BEFORE.BIN` during development. A real .fwsc file browser, on-stick backup creation, persistent USB bootstrap and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
+The experimental RAM writer currently supports only the physically exercised JEDEC 856014 1 MiB geometry and known single-bank package structure. P7b reads original `.fwsc` filenames from `/FIRMWARE` on a FAT32 stick, without renaming. A short PLAY press/release advances the selection; holding PLAY until the screen changes selects the package. Without `LOADER/BEFORE.BIN`, it stops at a read-only `DRY RUN OK` if compatibility checks pass. For an actual experimental install, the exact full-chip USB backup and a separate two-second PLAY confirmation remain mandatory. On-stick backup creation, persistent USB bootstrap and independent recovery verification remain to be completed. An unsupported package is rejected rather than treated as silently compatible. No bootloader modification or persistent installation is authorized by this build.
 
 
 ## Roadmap
@@ -25,7 +25,7 @@ The experimental RAM writer currently supports only the physically exercised JED
 | 2 | Bootloader USB bootstrap replacing the SD-card entry; separate RAM installer on stick | Compressed **complete** bootloader fits original slot; ROM recovery remains accessible |
 | 3 | Read-only `.fwsc` inspection and compatibility policy | Reject wrong board/key, malformed packages, conflicting regions |
 | 4 | Verified application-only installer | Hardware flash safety, full per-device backup, first controlled installation and recovery |
-| 5 | Menu, third-party compatibility matrix, optional backup/restore | Physical testing firmware switches and interrupted writes |
+| 5 | Native FWSC browser, single standard installer, optional backup/restore | Physical testing of the common engine, cold boot, and independent recovery |
 
 No modification to any existing MASHINA firmware is required for the final bootloader design. Support is determined by validated package layout and hardware, not by a per-firmware allowlist; physical validation of the common engine is pending. The original FM1 factory bootloader cannot by itself provide a USB-stick boot menu; a separate resident bootloader is required for firmware-independent access.
 
@@ -80,7 +80,9 @@ P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980
 
 - `make phase7a-test`: standard package planner and full-chip NOR simulation across variable layouts; no named firmware profiles.
 - `make phase7a-ram`: experimental standard RAM installer, artifact `mashina-loader-standard-FWSC-EXPERIMENTAL`. [Scope and safety](docs/TESTING_STANDARD.md).
-- The CI workflow builds the standard RAM installer only; earlier build targets remain for reproducing historical tests.
+- `make phase7b-test`: native VFAT directory, long filename, and short/long PLAY event tests.
+- `make phase7b-ram`: standard RAM installer with original filename selection, artifact `mashina-loader-browser-FWSC-EXPERIMENTAL`. [Read-only hardware test procedure](docs/TESTING_BROWSER.md).
+- CI builds the P7b browser-equipped standard RAM installer only; earlier build targets remain for reproducing historical tests.
 
 - `make phase6b-test`: SUM-1 plan, exact write set and streaming release-checksum tests.
 - `make phase6b-ram`: experimental MASHINA → official SUM-1 v0.8.11 RAM installer.
@@ -105,7 +107,7 @@ P3c device verification physically passed for SUM-1, identity FM-1_8915, key 980
 - `make phase3b-ram TOOLCHAIN=/path/to/pi32v2-llvm`: read-only deep application inspector, artifact `mashina-loader-phase3b-RAM-ONLY`.
 - `make phase3-ram TOOLCHAIN=/path/to/pi32v2-llvm`: RAM-only package inspection, artifact `mashina-loader-phase3-RAM-ONLY`.
 - `make phase2-ram TOOLCHAIN=/path/to/pi32v2-llvm`: Phase 2 RAM-only bootstrap test plus exact 32 KiB fixture; artifact `mashina-loader-phase2-RAM-ONLY`.
-- [Actions](https://github.com/MishaMashinaMM/mashina-loader/actions): the current standard installer workflow publishes the RAM binary, build log, source commit and scope/safety instructions. Earlier probe/fixture artifacts are historical and must be matched within their original run.
+- [Actions](https://github.com/MishaMashinaMM/mashina-loader/actions): the current browser-equipped standard installer workflow publishes the RAM binary, build log, source commit and scope/safety instructions. Earlier probe/fixture artifacts are historical and must be matched within their original run.
 
 See [Phase 1 testing](docs/TESTING.md), [architecture and safety gates](docs/ARCHITECTURE.md) and [source provenance](docs/PROVENANCE.md). Never use a conventional firmware installer for the RAM probe.
 

@@ -373,3 +373,23 @@ build/phase7a.elf: build/start.o build/phase7a-probe.o build/phase7a-fwsc.o buil
 build/phase7a-artifact/mashina-loader-standard-ram.bin: build/phase7a.elf
 	mkdir -p build/phase7a-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# P7b: standard engine with native VFAT .fwsc file selection.
+.PHONY: phase7b-test phase7b-ram
+phase7b-test: build/browser-test
+	./build/browser-test
+build/browser-test: tests/test_browser.c probe/browser.h probe/reader.h vendor/usb_storage_fat.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Ivendor -Iprobe tests/test_browser.c -o $@
+phase7b-ram: build/phase7b-artifact/mashina-loader-browser-ram.bin
+	python3 tools/check_elf.py build/phase7b.elf build/phase7b-artifact/mashina-loader-browser-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_BROWSER.md build/phase7b-artifact/READ-ME-FIRST.md
+	(cd build/phase7b-artifact && sha256sum mashina-loader-browser-ram.bin > SHA256SUMS)
+build/phase7b-probe.o: probe/main.c probe/reader.h probe/browser.h phase3/fwsc.h phase3/device_read.h phase4/install.h phase7/standard.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -DML_FWSC_BROWSER=1 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase7b.elf: build/start.o build/phase7b-probe.o build/phase7a-fwsc.o build/phase7a-device.o build/phase7a-install.o build/phase7a-standard.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase7b.map -o $@ $(filter %.o,$^)
+build/phase7b-artifact/mashina-loader-browser-ram.bin: build/phase7b.elf
+	mkdir -p build/phase7b-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

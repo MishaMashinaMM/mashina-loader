@@ -1,0 +1,29 @@
+# Phase 7b — native FWSC browser and standard installer (experimental)
+
+This is the same common package-driven engine as P7a, now with a real FAT32 file browser. Nothing is installed permanently during RAM startup. No separate installer or test procedure for individual musical firmware is needed.
+
+## One read-only physical test
+
+1. Keep FM1's existing musical firmware running normally. Prepare the same known-working FAT32 stick and powered OTG adapter.
+2. Connect the stick to the PC. In the root of the stick create a folder named **FIRMWARE**. Copy two or more trusted FM1 packages into it, keeping their actual filenames and `.fwsc` extensions. Do not rename them to .FWS; the new browser ignores legacy TEST.FWS. No new backup is needed for this test. If the stick already contains `LOADER/BEFORE.BIN`, move this test copy to the PC (keep the original recovery backup) or rename it to BEFORE.OLD. Confirm that the stick contains no file named LOADER/BEFORE.BIN. This deliberately disables writes.
+3. Eject the stick from the PC.
+4. From the successful [Actions run](https://github.com/MishaMashinaMM/mashina-loader/actions), download and extract the artifact **mashina-loader-browser-FWSC-EXPERIMENTAL**. Copy **mashina-loader-browser-ram.bin** to the same Windows folder as m-flasher.exe; keep the binary's name unchanged.
+5. Connect FM1 to the PC as in the earlier tests and enter download mode. In PowerShell, in the M-Flasher folder, execute:
+
+   ```powershell
+   .\m-flasher.exe run-ram .\mashina-loader-browser-ram.bin --addr 0x01C30000
+   ```
+
+6. Wait for **MASHINA LOADER P7B**. Do NOT turn off FM1. Disconnect the PC USB cable. Connect the powered OTG adapter with the prepared stick. Within the first 120-second timeout, hold PLAY for approximately one second, then release it completely.
+7. Wait for SELECT FIRMWARE. It shows the selected full filename, its short alias and position in the list. A short PLAY press and release (less than one second) moves to the next file. At the end of the list it wraps; this screen ignores a PLAY press carried over from the preceding screen until PLAY is released.
+8. Select any one of the compatible-looking packages: press and hold PLAY until the screen changes to checking FWSC, then release immediately. This takes just over one second. The selection timeout is 120 seconds of inactivity. Selecting the file does NOT flash anything.
+9. Wait for DRY RUN OK, DEVICE MATCH OK, NO BEFORE.BIN - WRITE DISABLED, NO FLASH WRITES. Report the screen. Application, resource and change counts depend on the selected package; different counts are normal. If rejected, report the exact message. Do not perform a write test yet.
+10. Power FM1 off, disconnect OTG and stick, then power it on normally. The musical firmware should remain unchanged.
+
+## Actual installation is a separate experimental gate
+
+If and only if a fresh exact same-unit 1 MiB backup is present as LOADER/BEFORE.BIN, the standard installer offers BACKUP MATCH OK and a second, separate two-second hold to authorize writes. A backup mismatch, unsupported package, geometry or flash protection conditions stop the installer. Do not perform that confirmation during the read-only test. The original stock bootloader's independent recovery is still unverified. A power interruption during writes could require independent hardware recovery. Refer to [P7a scope](TESTING_STANDARD.md).
+
+The browser handles up to 32 visible regular files with genuine VFAT long names (maximum 255 code units, case-insensitive .FWSC suffix) in a single root FIRMWARE folder. It does not browse subfolders or follow malformed long-name records. Names appear in uppercase with a limited font; non-ASCII characters are shown as question marks, and the unique short alias is included as a disambiguator. It selects the original file's cluster/length, not a file rebuilt from the displayed filename. No `.fwsc` package code is executed.
+
+The persistent firmware-independent USB boot bootstrap is still pending. This RAM build must be started through M-Flasher's run-ram command, never through a normal firmware install.

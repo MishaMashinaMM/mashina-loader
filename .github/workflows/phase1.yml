@@ -25,16 +25,16 @@ jobs:
           test -x "$TC/bin/ld.lld" && test -x "$TC/bin/llvm-objcopy"
           echo "TOOLCHAIN=$TC" >> "$GITHUB_ENV"
       - name: Portable package, geometry, recovery and historical regression tests
-        run: make phase3-test phase4-test phase4b-test phase5a-test phase5b-test phase6b-test phase7a-test
-      - name: Build standard metadata-driven FM1 RAM installer
+        run: make phase3-test phase4-test phase4b-test phase5a-test phase5b-test phase6b-test phase7a-test phase7b-test
+      - name: Build standard FM1 RAM installer with native filename browser
         run: |
           set -o pipefail
-          make phase7a-ram 2>&1 | tee standard-build-log.txt
-          cp standard-build-log.txt build/phase7a-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase7a-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase7a-artifact -type f -iname '*.fwsc')"
+          make phase7b-ram 2>&1 | tee standard-build-log.txt
+          cp standard-build-log.txt build/phase7b-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase7b-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase7b-artifact -type f -iname '*.fwsc')"
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-loader-standard-FWSC-EXPERIMENTAL
-          path: build/phase7a-artifact/
+          name: mashina-loader-browser-FWSC-EXPERIMENTAL
+          path: build/phase7b-artifact/
           if-no-files-found: error

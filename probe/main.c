@@ -10,6 +10,12 @@ int memcmp(const void *,const void *,size_t);
 #include "fm1_lcd_hw.h"
 #include "lcd.c"
 #include "reader.h"
+#ifdef ML_FWSC_BROWSER
+#include "browser.h"
+#ifndef ML_STANDARD_INSTALL
+#error "FWSC browser must use the standard installer"
+#endif
+#endif
 #ifdef PHASE2_RAM
 #include "phase2_fixture_expected.h"
 extern uint32_t ml_usb_stage2(void);
@@ -58,9 +64,15 @@ static const uint8_t font[][7]={
  {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
  {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
  {14,17,17,15,1,1,14},{0,0,0,31,0,0,0},{0,4,4,0,4,4,0},
- {0,0,0,0,0,6,6},{1,2,2,4,8,8,16},{0,0,0,0,0,0,0}
+ {0,0,0,0,0,6,6},{1,2,2,4,8,8,16},{0,0,0,0,0,0,0},
+ {14,17,1,2,4,0,4},{0,0,0,0,0,0,31},{0,4,4,31,4,4,0},
+ {0,0,9,22,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8},
+ {14,8,8,8,8,8,14},{14,2,2,2,2,2,14},{4,4,4,4,4,0,4},
+ {4,4,8,0,0,0,0},{12,18,20,8,21,18,13},{0,0,0,0,0,4,8},
+ {0,0,31,0,31,0,0},{10,10,31,10,31,10,10},{14,17,23,21,23,16,14},
+ {17,2,4,8,16,17,0},{4,15,20,14,5,30,4}
 };
-static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;default:return 40;}}
+static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;default:return 41;}}
 static uint16_t rowpixels[240*16] __attribute__((aligned(4)));
 static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){
     unsigned h=8u*scale;uint16_t swap=(uint16_t)((color>>8)|(color<<8));
@@ -245,10 +257,74 @@ static void shift(uint16_t word){for(int i=15;i>=0;i--){pa_level(4,(word>>i)&1);
 static int play_down(void){shift(0xfbffu);fm1_delay_us(10);int down=!(PA(4)&(1u<<6));shift(0xffffu);return down;}
 static int confirm_hold(unsigned hold_ticks){
     unsigned release=0,held=0;
-    /* At most 120 seconds, release first, then hold PLAY for 300 ms. */
+    /* At most 120 seconds; release first, then hold PLAY for hold_ticks * 10 ms. */
     for(unsigned i=0;i<12000;i++){int down=play_down();if(release<10)release=down?0:release+1;else if(down){if(++held>=hold_ticks)return 1;}else held=0;fm1_wdt_feed();fm1_delay_ms(10);}
     return 0;
 }
+#ifdef ML_FWSC_BROWSER
+static ml_browser_file browser_files[ML_BROWSER_MAX];
+static const ml_browser_file *browser_selected;
+static void browser_alias_line(char line[40],const ml_browser_file *f){
+    const char prefix[]="ALIAS: ";
+    unsigned i=0,j=0;
+    while(prefix[i]){line[i]=prefix[i];i++;}
+    while(f->alias[j]&&i<39u)line[i++]=f->alias[j++];
+    line[i]=0;
+}
+static void browser_screen(uint32_t index,uint32_t count){
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"SELECT FIRMWARE",0x07e0,2);
+    char line[40],tail[40];
+    decimal_line(line,"FILE ",index+1u);
+    decimal_line(tail," OF ",count);
+    unsigned i=0,j=0;
+    while(line[i])i++;
+    while(tail[j]&&i<39u)line[i++]=tail[j++];
+    line[i]=0;
+    textline(86,line,0xffff,1);
+    const ml_browser_file *f=&browser_files[index];
+    /* Full display name, not a truncation of the on-disk filename. */
+    unsigned off=0;
+    for(unsigned row=0;row<7u&&off<ML_BROWSER_NAME-1u&&f->name[off];row++){
+        unsigned n=0;
+        while(n<38u&&off<ML_BROWSER_NAME-1u&&f->name[off])line[n++]=f->name[off++];
+        line[n]=0;textline(96u+row*10u,line,0xffff,1);
+    }
+    browser_alias_line(line,f);textline(172,line,0xbdf7,1);
+    textline(190,"SHORT PLAY - NEXT FILE",0xffff,1);
+    textline(202,"HOLD PLAY UNTIL SCREEN CHANGES",0xffff,1);
+    textline(214,"120 SEC IDLE LIMIT",0xfd20,1);
+    textline(226,"POWER OFF TO CANCEL",0xfd20,1);
+}
+__attribute__((noreturn)) static void browser_dry_run(void){
+    ml_device_close();fm1_usb_host_off();
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"DRY RUN OK",0x07e0,2);
+    char line[40],id[33];memcpy(id,inspect_info.identity,sizeof id);
+    for(unsigned i=0;i<32&&id[i];i++)if(id[i]=='_')id[i]=' ';
+    textline(86,id,0xffff,1);
+    browser_alias_line(line,browser_selected);textline(96,line,0xffff,1);
+    decimal_line(line,"APP SECTORS: ",inspect_plan.app_sectors);textline(108,line,0xffff,1);
+    decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(120,line,0xffff,1);
+    decimal_line(line,"CHANGE: ",inspect_plan.changed);textline(132,line,0xffff,1);
+    textline(150,"DEVICE MATCH OK",0x07e0,1);
+    textline(162,"NO BEFORE.BIN - WRITE DISABLED",0xfd20,1);
+    textline(174,"NO FLASH WRITES",0x07e0,1);
+    textline(194,"POWER OFF / ON TO EXIT",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+static const ml_browser_file *browser_select(uint32_t count){
+    ml_browser_keys keys={0};
+    uint32_t index=0;browser_screen(index,count);
+    for(;;){
+        ml_browser_event ev=ml_browser_tick(&keys,play_down());
+        if(ev==ML_KEY_SELECT)return &browser_files[index];
+        if(ev==ML_KEY_NEXT){index=(index+1u==count)?0u:index+1u;browser_screen(index,count);}
+        if(ev==ML_KEY_TIMEOUT)result("TEST CANCELLED","NO FILE SELECTED",0);
+        fm1_wdt_feed();fm1_delay_ms(10);
+    }
+}
+#endif
 #ifdef PHASE4_INSTALL
 typedef struct {sqfat_file_t *package,*before;} install_context;
 static int install_source(void *ctx,uint32_t addr,uint8_t *out){
@@ -300,7 +376,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#if defined(ML_STANDARD_INSTALL)
+#if defined(ML_FWSC_BROWSER)
+    textline(8,"MASHINA LOADER P7B",0xfd20,2);
+#elif defined(ML_STANDARD_INSTALL)
     textline(8,"MASHINA LOADER P7A",0xfd20,2);
 #elif defined(ML_SUM1_TRANSITION)
     textline(8,"MASHINA LOADER P6B",0xfd20,2);
@@ -381,9 +459,28 @@ __attribute__((noreturn)) void probe_main(void){
     sqfat_t fat={us_blocks,0,0,0,0,0,0,us_sec,read_sector,0};
     uint32_t folder=0,size=0,first=0;
     if(sf_mount(&fat))result("READ FAILED","FAT32 MOUNT FAILED",0);
+#ifdef ML_FWSC_BROWSER
+    uint32_t firmware_dir=0,count=0;
+    probe_status("SCANNING FIRMWARE FOLDER");
+    if(probe_find(&fat,fat.root,"FIRMWARE   ",1,&firmware_dir,&size))
+        result("READ FAILED","MISSING /FIRMWARE FOLDER",0);
+    ml_browser_rc br=ml_browser_scan(&fat,firmware_dir,browser_files,ML_BROWSER_MAX,&count);
+    if(br==ML_BROWSER_TOO_MANY)result("READ FAILED","MAX 32 FWSC FILES PER FOLDER",0);
+    if(br==ML_BROWSER_AMBIGUOUS)result("READ FAILED","AMBIGUOUS FILE ENTRIES",0);
+    if(br!=ML_BROWSER_OK||sie_fault)result("READ FAILED","BAD DIRECTORY CHAIN",0);
+    if(!count)result("NO FWSC FILES","COPY .FWSC INTO /FIRMWARE",0);
+    browser_selected=browser_select(count);
+    first=browser_selected->first;size=browser_selected->size;
+    if(!sf_cluster(&fat,first)||!size||size>FWSC_MAX_BYTES)
+        result("FILE REJECTED","INVALID FILE SIZE OR CLUSTER",0);
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    char alias_line[40];browser_alias_line(alias_line,browser_selected);
+    textline(80,alias_line,0xffff,1);
+#else
     if(probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size)||
        probe_find(&fat,folder,"TEST    FWS",0,&first,&size))
         result("READ FAILED","MISSING LOADER/TEST.FWS",0);
+#endif
     probe_status("CHECKING FWSC - PLEASE WAIT");
     sqfat_file_t file={&fat,first,first,0,size};
 #ifdef ML_SUM1_TRANSITION
@@ -411,9 +508,10 @@ __attribute__((noreturn)) void probe_main(void){
         result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
 #ifdef PHASE4_INSTALL
     uint32_t before_first=0,before_size=0;
+#ifndef ML_FWSC_BROWSER
     if(probe_find(&fat,folder,"BEFORE  BIN",0,&before_first,&before_size)||before_size!=ML_CAPACITY)
         result("BACKUP REQUIRED","LOADER/BEFORE.BIN - 1 MIB",0);
-    sqfat_file_t before={&fat,before_first,before_first,0,before_size};
+#endif
     probe_status("CHECKING DEVICE AND KEY");
     rc=fwsc_check_device(ml_device_read,0,inspect_hw.capacity,inspect_hw.efuse_key,&inspect_app,
                          inspect_info.members[inspect_info.flash_index].size,&inspect_device);
@@ -424,6 +522,17 @@ __attribute__((noreturn)) void probe_main(void){
     rc=fwsc_compare_plan(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
 #endif
     if(rc!=FWSC_OK){ml_device_close();result("PLAN REJECTED",fwsc_error(rc),0);}
+#ifdef ML_FWSC_BROWSER
+    uint32_t ignored_size=0;
+    int found=probe_find(&fat,fat.root,"LOADER     ",1,&folder,&ignored_size);
+    if(found==1&&!sie_fault)browser_dry_run();
+    if(found||sie_fault)result("BACKUP REJECTED","INVALID LOADER DIRECTORY",0);
+    found=probe_find(&fat,folder,"BEFORE  BIN",0,&before_first,&before_size);
+    if(found==1&&!sie_fault)browser_dry_run();
+    if(found||sie_fault||before_size!=ML_CAPACITY)
+        result("BACKUP REJECTED","LOADER/BEFORE.BIN - 1 MIB",0);
+#endif
+    sqfat_file_t before={&fat,before_first,before_first,0,before_size};
     install_context ictx={&file,&before};
 #ifdef PHASE4_PREFLIGHT_ONLY
     ml_install_io io={&ictx,install_source,install_backup,ml_device_read,0,0,0};
@@ -464,9 +573,12 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef ML_STANDARD_INSTALL
     char id[33];memcpy(id,inspect_info.identity,sizeof id);
     for(unsigned i=0;i<32&&id[i];i++)if(id[i]=='_')id[i]=' ';
-    textline(90,id,0xffff,1);
-    decimal_line(line,"PACKAGE TO WRITE: ",install_state.changed);textline(102,line,0xffff,1);
-    decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(114,line,0xffff,1);
+    textline(86,id,0xffff,1);
+#ifdef ML_FWSC_BROWSER
+    browser_alias_line(line,browser_selected);textline(96,line,0xffff,1);
+#endif
+    decimal_line(line,"PACKAGE TO WRITE: ",install_state.changed);textline(106,line,0xffff,1);
+    decimal_line(line,"RESOURCE SECTORS: ",inspect_plan.resource_sectors);textline(116,line,0xffff,1);
     textline(126,"PACKAGE MAY OVERWRITE DATA",0xfd20,1);
     textline(135,"OLD DATA MAY BE INCOMPATIBLE",0xfd20,1);
 #else

@@ -1,0 +1,182 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define MASHINA_HOST_TEST 1
+#include "reader.h"
+#include "browser.h"
+
+#define FAT 32u
+#define FATSZ 600u
+#define DATA (FAT+FATSZ)
+#define TOTAL 70000u
+#define DIR_CLUSTERS 12u
+#define DIR_ENTRIES (DIR_CLUSTERS*16u)
+static uint8_t dir[DIR_ENTRIES][32],block[512];
+static ml_browser_file files[ML_BROWSER_MAX];
+static uint32_t used,reads,count,cycle,iofail,no_folder;
+static void put16(uint8_t *p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
+static void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8u*i));}
+static void entry(uint8_t *e,const char *alias,unsigned attr,uint32_t first,uint32_t size){
+    memset(e,0,32);memcpy(e,alias,11);e[11]=(uint8_t)attr;
+    put16(e+20,first>>16);put16(e+26,first);put32(e+28,size);
+}
+static void reset(void){
+    memset(dir,0,sizeof dir);used=reads=count=cycle=iofail=no_folder=0;
+    memset(files,0,sizeof files);
+}
+static int reader(void *ctx,uint32_t lba){
+    (void)ctx;reads++;memset(block,0,512);
+    if(lba==0){
+        put16(block+11,512);block[13]=1;put16(block+14,FAT);block[16]=1;
+        put32(block+32,TOTAL);put32(block+36,FATSZ);put32(block+44,2);
+        put16(block+510,0xaa55);return 0;
+    }
+    if(lba==FAT){
+        put32(block+2*4,0x0fffffff);
+        for(unsigned c=3;c<3+DIR_CLUSTERS;c++)
+            put32(block+c*4,c==2+DIR_CLUSTERS?(cycle?3u:0x0fffffffu):c+1u);
+        return 0;
+    }
+    if(lba==DATA){
+        if(!no_folder)entry(block,"FIRMWARE   ",0x10,3,0);
+        return 0;
+    }
+    if(lba>=DATA+1&&lba<DATA+1+DIR_CLUSTERS){
+        if(iofail&&lba==DATA+2)return -1;
+        memcpy(block,dir[(lba-DATA-1)*16u],512);return 0;
+    }
+    return -1;
+}
+/* Independently produce conventional VFAT entries; no scanner helper used
+ * for encoding, including the checksum. */
+static uint8_t alias_sum(const char *alias){
+    uint8_t s=0;
+    for(unsigned i=0;i<11u;i++)s=(uint8_t)((s>>1)+(s&1u?128u:0u)+(uint8_t)alias[i]);
+    return s;
+}
+static void add16(const uint16_t *name,unsigned n,const char *alias,unsigned attr,
+                  uint32_t first,uint32_t size){
+    const unsigned off[]={1,3,5,7,9,14,16,18,20,22,24,28,30};
+    unsigned pieces=(n+12u)/13u;
+    assert(n&&n<=255u&&used+pieces+1u<DIR_ENTRIES);
+    for(unsigned k=pieces;k;k--){
+        uint8_t *e=dir[used++];
+        memset(e,0,32);e[0]=(uint8_t)(k|(k==pieces?64u:0u));e[11]=0x0f;e[13]=alias_sum(alias);
+        for(unsigned j=0;j<13u;j++){
+            unsigned i=(k-1u)*13u+j;
+            put16(e+off[j],i<n?name[i]:i==n?0:0xffffu);
+        }
+    }
+    entry(dir[used++],alias,attr,first,size);
+}
+static void add(const char *name,const char *alias,unsigned attr,uint32_t first,uint32_t size){
+    uint16_t wide[255];unsigned n=0;
+    while(name[n]){assert(n<255u);wide[n]=(uint8_t)name[n];n++;}
+    add16(wide,n,alias,attr,first,size);
+}
+static void add_deleted(unsigned n){while(n--)dir[used++][0]=0xe5;}
+static ml_browser_rc scan(void){
+    sqfat_t f={TOTAL,0,0,0,0,0,0,block,reader,0};uint32_t c=0,size=0;
+    assert(!sf_mount(&f));
+    if(probe_find(&f,f.root,"FIRMWARE   ",1,&c,&size))return ML_BROWSER_IO;
+    return ml_browser_scan(&f,c,files,ML_BROWSER_MAX,&count);
+}
+static void expect_name(unsigned i,const char *name,uint32_t c){
+    assert(i<count&&!strcmp(files[i].name,name)&&files[i].first==c);
+}
+static void basic(void){
+    reset();
+    add("sum1-v0.8.11.fwsc","SUM1-V~1FWS",0x20,100,55555);
+    add("MASHINA v1.1.FWSC","MASHIN~1FWS",0x21,101,66666);
+    add("alpha.MiXeD.FwSc","ALPHAM~1FWS",0x20,102,77777);
+    add("MISLEADING.fwsc.txt","MISLEA~1TXT",0x20,103,1024);
+    add("TEST.FWS","TEST    FWS",0x20,104,1024);
+    add("hidden.fwsc","HIDDEN~1FWS",0x22,105,1024);
+    add("system.fwsc","SYSTEM~1FWS",0x24,106,1024);
+    add("folder.fwsc","FOLDER~1FWS",0x10,107,0);
+    add("bad-dir-entry.fwsc","BAD-DI~1FWS",0x08,108,0);
+    entry(dir[used++],"OLD     FWS",0x20,109,1024);
+    assert(scan()==ML_BROWSER_OK&&count==3);
+    expect_name(0,"ALPHA.MIXED.FWSC",102);expect_name(1,"MASHINA V1.1.FWSC",101);
+    expect_name(2,"SUM1-V0.8.11.FWSC",100);
+    assert(files[1].size==66666&&!strcmp(files[1].alias,"MASHIN~1.FWS"));
+    puts("Mixed-case original filenames, sort, alias, non-FWSC and hidden entries OK");
+}
+static void crossing(void){
+    reset();add_deleted(15);
+    add("Long firmware name spanning the next cluster [924].fwsc","LONGFI~1FWS",0x20,900,4096);
+    assert(scan()==ML_BROWSER_OK&&count==1);
+    expect_name(0,"LONG FIRMWARE NAME SPANNING THE NEXT CLUSTER [924].FWSC",900);
+    puts("Long-name chain crossing a directory sector/cluster OK");
+}
+static void length(void){
+    reset();char name[256];memset(name,'a',250);memcpy(name+250,".fwsc",6);
+    add(name,"LONGNA~1FWS",0x20,400,4096);
+    /* Exact multiples of 13: no terminator if all slots are occupied. */
+    add("12345678.fwsc","EXACT ~1FWS",0x20,401,4096);
+    uint16_t other[]={0x010d,'A','.','f','w','s','c'};
+    add16(other,7,"UNICOD~1FWS",0x20,402,4096);
+    assert(scan()==ML_BROWSER_OK&&count==3);
+    assert(strlen(files[2].name)==255&&files[2].name[249]=='A'&&!strcmp(files[2].name+250,".FWSC"));
+    expect_name(0,"12345678.FWSC",401);expect_name(1,"?A.FWSC",402);
+    puts("255-character name, exact slot length, non-ASCII display OK");
+}
+static void invalid(void){
+    for(unsigned bad=0;bad<8;bad++){
+        reset();add("Broken longer test name.fwsc","BROKEN~1FWS",0x20,10,4096);
+        switch(bad){
+        case 0:dir[0][13]^=1;break;           /* checksum */
+        case 1:dir[1][0]^=1;break;            /* order */
+        case 2:dir[0][0]|=128u;break;         /* reserved ordinal bits */
+        case 3:dir[0][12]=1;break;            /* type */
+        case 4:dir[0][26]=1;break;            /* cluster field */
+        case 5:dir[0][0]=0xe5;break;          /* deleted LFN */
+        case 6:put16(dir[0]+30,'x');break;    /* non-padding after NUL */
+        case 7:put16(dir[used-2]+1,'/');break;/* illegal path character */
+        }
+        add("good.fwsc","GOOD  ~1FWS",0x20,11,4096);
+        assert(scan()==ML_BROWSER_OK&&count==1);
+        expect_name(0,"GOOD.FWSC",11);
+    }
+    puts("Eight malformed/replaced LFN chains ignored without using aliases OK");
+}
+static void bounds(void){
+    reset();assert(scan()==ML_BROWSER_OK&&count==0);
+    reset();no_folder=1;assert(scan()==ML_BROWSER_IO);
+    reset();add_deleted(16);iofail=1;assert(scan()==ML_BROWSER_IO);
+    reset();memset(dir,0xe5,sizeof dir);cycle=1;
+    assert(scan()==ML_BROWSER_IO&&reads<2200u);
+    reset();
+    for(unsigned i=0;i<ML_BROWSER_MAX+1u;i++){
+        char name[40],alias[12];
+        snprintf(name,sizeof name,"Firmware %02u.fwsc",i);
+        snprintf(alias,sizeof alias,"FILE%04uFWS",i);
+        add(name,alias,0x20,50+i,4096);
+    }
+    assert(scan()==ML_BROWSER_TOO_MANY&&count==ML_BROWSER_MAX);
+    reset();add("One.fwsc","FIRST ~1FWS",0x20,55,4096);add("Two.fwsc","SECOND~1FWS",0x20,55,4096);
+    assert(scan()==ML_BROWSER_AMBIGUOUS);
+    reset();add("One.fwsc","SAME  ~1FWS",0x20,55,4096);add("Two.fwsc","SAME  ~1FWS",0x20,56,4096);
+    assert(scan()==ML_BROWSER_AMBIGUOUS);
+    puts("Missing/empty folder, IO error, bounded cycle, 32-file limit and alias ambiguity OK");
+}
+static void tick(ml_browser_keys *k,unsigned n,int down,ml_browser_event expected){
+    for(unsigned i=0;i<n;i++)
+        assert(ml_browser_tick(k,down)==(i+1u==n?expected:ML_KEY_NONE));
+}
+static void keys(void){
+    ml_browser_keys k={0};
+    tick(&k,200,1,ML_KEY_NONE);  /* initial mount press cannot select */
+    tick(&k,3,0,ML_KEY_NONE);
+    tick(&k,1,1,ML_KEY_NONE);tick(&k,1,0,ML_KEY_NONE); /* bounce */
+    tick(&k,20,1,ML_KEY_NONE);tick(&k,3,0,ML_KEY_NEXT);
+    tick(&k,40,0,ML_KEY_NONE);
+    tick(&k,102,1,ML_KEY_SELECT); /* threshold after debouncing */
+    memset(&k,0,sizeof k);tick(&k,12000,0,ML_KEY_TIMEOUT);
+    memset(&k,0,sizeof k);tick(&k,12000,1,ML_KEY_TIMEOUT);
+    puts("PLAY release gate, bounce, short next, long selection, idle timeouts OK");
+}
+int main(void){basic();crossing();length();invalid();bounds();keys();
+    puts("All native FWSC browser tests passed");return 0;}
