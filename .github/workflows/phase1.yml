@@ -74,3 +74,15 @@ jobs:
           name: mashina-loader-phase3b-RAM-ONLY
           path: build/phase3b-artifact/
           if-no-files-found: error
+      - name: Build Phase 3c read-only physical device comparison
+        run: |
+          set -o pipefail
+          make phase3c-ram 2>&1 | tee phase3c-build-log.txt
+          cp phase3c-build-log.txt build/phase3c-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase3c-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase3c-artifact -type f -iname '*.fwsc')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-loader-phase3c-RAM-ONLY
+          path: build/phase3c-artifact/
+          if-no-files-found: error

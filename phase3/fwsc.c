@@ -318,6 +318,76 @@ fwsc_rc fwsc_inspect_app(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *w,
     return FWSC_OK;
 }
 
+/* Device compatibility check, factored from the package parser. No MMIO or
+ * flash write operation is exposed to this function. */
+fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t cap,uint16_t efuse,
+                          const fwsc_app_info *pkg,uint32_t flash_size,fwsc_device_info *out){
+    memset(out,0,sizeof *out);out->capacity=cap;out->efuse_key=efuse;
+    if(cap!=FM_CAPACITY||pkg->base!=FM_BOOT_END||flash_size<=FM_BOOT_END||
+       flash_size>FM_RESERVE||(flash_size&4095)||pkg->prct_end!=flash_size)
+        return FWSC_DEVICE_GEOMETRY;
+    uint8_t b[512];uint16_t key=efuse;
+    if(efuse==0xffff){
+        if(read(ctx,cap-256u,b,10))return FWSC_DEVICE_IO;
+        uint16_t sum=crc16(0,b,8);
+        int nonzero=0;for(unsigned i=0;i<8;i++)if(b[i])nonzero=1;
+        if(!nonzero||sum!=le16(b+8))return FWSC_DEVICE_KEY;
+        key=le16(b+5);out->used_fallback=1;
+        if(key==0xffff)return FWSC_DEVICE_KEY;
+    }
+    out->effective_key=key;
+    if(key!=pkg->package_key)return FWSC_DEVICE_KEY;
+    if(read(ctx,0,b,32))return FWSC_DEVICE_IO;
+    enc(b,32);
+    if(crc16(0,b+2,30)!=le16(b)||le32(b+8)!=FM_RESERVE||b[12]!=0x10||b[13]!=16)
+        return FWSC_DEVICE_LAYOUT;
+    jl_record boot={0},isd={0},dir={0},reserve={0};uint8_t seen=0;
+    for(unsigned i=0;i<4;i++){
+        jl_record r;uint8_t bit=0;
+        if(read(ctx,32u+32u*i,b,32))return FWSC_DEVICE_IO;
+        enc(b,32);if(jl_decode(b,&r))return FWSC_DEVICE_LAYOUT;
+        if(rname(&r,"uboot.boot",10)){boot=r;bit=1;}
+        else if(rname(&r,"isd_config.ini",14)){isd=r;bit=2;}
+        else if(rname(&r,"app_dir_head",12)){dir=r;bit=4;}
+        else if(rname(&r,"key_mac",7)){reserve=r;bit=8;}
+        else return FWSC_DEVICE_LAYOUT;
+        if(seen&bit)return FWSC_DEVICE_LAYOUT;
+        seen|=bit;
+    }
+    if(seen!=15||boot.attr!=0||boot.offset!=0xa0||!boot.size||
+       !within(boot.offset,boot.size,FM_BOOT_END)||
+       isd.attr!=2||isd.offset<0xa0||isd.size<34||isd.size>4096||
+       !within(isd.offset,isd.size,FM_BOOT_END)||intersects(&boot,&isd)||
+       dir.attr!=0x81||dir.offset!=pkg->base||(dir.size!=0&&dir.size!=0xffffffffu)||
+       reserve.attr!=0x12||reserve.offset!=FM_RESERVE||reserve.size!=4096)
+        return FWSC_DEVICE_LAYOUT;
+    if(read(ctx,isd.offset,b,34))return FWSC_DEVICE_IO;
+    if(crc16(0,b,32)!=le16(b+32))return FWSC_DEVICE_KEY;
+    out->config_key=decode_key(b);
+    if(out->config_key!=key)return FWSC_DEVICE_KEY;
+    uint16_t sum=0;
+    for(uint32_t p=0;p<isd.size;){
+        uint32_t n=isd.size-p;if(n>sizeof b)n=sizeof b;
+        if(read(ctx,isd.offset+p,b,n))return FWSC_DEVICE_IO;
+        sum=crc16(sum,b,n);p+=n;
+    }
+    if(sum!=isd.crc)return FWSC_DEVICE_KEY;
+    // Independently corroborate the effective key against the CURRENT app's
+    // first two encrypted records. This is not a full current-app CRC pass.
+    if(read(ctx,dir.offset,b,64))return FWSC_DEVICE_IO;
+    enc_key(b,32,key);enc_key(b+32,32,(uint16_t)(key^8u));
+    jl_record area,app;
+    if(jl_decode(b,&area)||area.attr!=0x83||!rname(&area,"app_area_head",13)||
+       area.size<0x120||!within(dir.offset,area.size,FM_RESERVE)||
+       jl_decode(b+32,&app)||app.attr!=0x82||!rname(&app,"app.bin",7)||
+       app.offset<0x120||!app.size||!within(app.offset,app.size,area.size)||
+       area.offset<XIP_BASE||area.offset-XIP_BASE<app.offset||
+       area.offset-XIP_BASE-app.offset>=app.size)
+        return FWSC_DEVICE_LAYOUT;
+    out->app_base=dir.offset;
+    return FWSC_OK;
+}
+
 const char *fwsc_error(fwsc_rc rc){
     switch(rc){
     case FWSC_OK:return "OUTER PACKAGE OK";
@@ -335,6 +405,10 @@ const char *fwsc_error(fwsc_rc rc){
     case FWSC_KEY:return "BAD PACKAGE KEY RECORD";
     case FWSC_APP_DIRECTORY:return "BAD JLFS DIRECTORY";
     case FWSC_APP_CRC:return "DECRYPTED FILE CRC FAILED";
+    case FWSC_DEVICE_IO:return "DEVICE FLASH READ FAILED";
+    case FWSC_DEVICE_GEOMETRY:return "DEVICE GEOMETRY MISMATCH";
+    case FWSC_DEVICE_LAYOUT:return "DEVICE BOOT LAYOUT UNSUPPORTED";
+    case FWSC_DEVICE_KEY:return "DEVICE KEY MISMATCH OR INVALID";
     default:return "UNKNOWN READ ERROR";
     }
 }

@@ -16,3 +16,7 @@
 The same portable parser used by host tests checks the outer UFW container first, all four known top-level JLFS record CRCs, plain isd_config blob/header key CRC, expected 1 MiB layout and 4 KiB sectors, single-bank area at 0x4000, fixed final unit reservation, application entry bounds, nonoverlapping file and region ranges, PRCT and VM/BTIF/USR presence, and every decrypted CRC-bearing file in the application's declared area (including app.bin and cfg_tool.bin). It calculates the application area CRC separately as a diagnostic because it is not universally the acceptance check. A MASHINA layout tag, if present, is informational only.
 
 Remaining gates: nested cfg/resources and other nonstandard layouts, actual target device identity/key/geometry comparison, flash-erase/write range planning and verification, recovery safety, stage-2 build/bootloader test. Dual-bank and nonstandard flash layouts excluded by policy for this experiment. The package can still be untrusted or wrong for the specific device even if checksums match.
+
+## Hardware result
+
+2026-12-22: owner confirmed `FWSC APP OK` on the physical FM1 (HYBRID package test). Inner application and initial single-bank layout passed. The full display values and post-test restart were not separately reported.

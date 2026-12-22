@@ -4,3 +4,5 @@
 - m-bootloader: https://github.com/jvitkauskas/m-bootloader/tree/6e6aeaa62cda3bcb8dc6487d684b00c6f480379f (MIT). Consulted the specification, `rust/src/board.rs` for the documented PLAY matrix pattern, RAM app address contract and `rust/PORT.md` for its size measurements. No resident bootloader code is installed or built in Phase 1.
 - M-Flasher's independent RAM entry path: https://github.com/jvitkauskas/m-flasher/blob/main/docs/usage.md (MIT). Use `run-ram`, never the write/install commands for Phase 1.
 - FM1 pi32v2 toolchain: https://github.com/jvitkauskas/pi32v2-llvm/releases/tag/pi32v2-23.1.7-2, hash pinned from the m-bootloader build instructions. The toolchain itself is downloaded in CI, not redistributed in this repo.
+
+Phase 3c's minimal read-only SPI0/eFuse selector sequence is adapted from MIT-licensed `jvitkauskas/m-bootloader` commit `6e6aeaa62cda3bcb8dc6487d684b00c6f480379f`, `rust/src/platform.rs`, `docs/SPEC.md` §§3.4–3.5; license retained in `phase3/UPSTREAM-MIT.txt`. No erase/program/status-write paths are adapted.

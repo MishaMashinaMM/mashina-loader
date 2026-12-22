@@ -15,6 +15,9 @@ int memcmp(const void *,const void *,size_t);
 extern uint32_t ml_usb_stage2(void);
 #elif defined(PHASE3_RAM)
 #include "fwsc.h"
+#ifdef PHASE3_DEVICE
+#include "device_read.h"
+#endif
 #else
 #include "fixture_expected.h"
 #endif
@@ -82,6 +85,10 @@ static fwsc_work inspect_work;
 static fwsc_info inspect_info;
 #ifdef PHASE3_DEEP
 static fwsc_app_info inspect_app;
+#ifdef PHASE3_DEVICE
+static ml_device_hw inspect_hw;
+static fwsc_device_info inspect_device;
+#endif
 #endif
 static uint8_t inspect_skip[512];
 static int inspect_read_at(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
@@ -102,7 +109,9 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
 }
 __attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
-#ifdef PHASE3_DEEP
+#ifdef PHASE3_DEVICE
+    textline(66,"DEVICE MATCH OK",0x07e0,2);
+#elif defined(PHASE3_DEEP)
     textline(66,"FWSC APP OK",0x07e0,2);
 #else
     textline(66,"FWSC READ OK",0x07e0,2);
@@ -116,12 +125,25 @@ __attribute__((noreturn)) static void inspect_success(void){
     char keyline[]="PKG KEY: 0000";
     for(unsigned i=0;i<4;i++)keyline[9+i]=hex[(inspect_app.package_key>>(12u-4u*i))&15u];
     textline(104,keyline,0xffff,1);
+#ifdef PHASE3_DEVICE
+    char devline[]="DEVICE KEY: 0000";
+    for(unsigned i=0;i<4;i++)devline[12+i]=hex[(inspect_device.effective_key>>(12u-4u*i))&15u];
+    textline(116,devline,0x07e0,1);
+    char jedec[]="JEDEC: 000000";
+    for(unsigned i=0;i<6;i++)jedec[7+i]=hex[(inspect_hw.jedec>>(20u-4u*i))&15u];
+    textline(128,jedec,0xffff,1);
+    decimal_line(line,"FLASH BYTES: ",inspect_device.capacity);textline(140,line,0xffff,1);
+    textline(152,"BOOT HEAD AND KEY RECORD OK",0x07e0,1);
+    textline(164,"READ ONLY - NOT INSTALL READY",0xfd20,1);
+    textline(184,"POWER OFF / ON TO EXIT",0xffff,1);
+#else
     decimal_line(line,"APP BYTES: ",inspect_app.app_size);textline(116,line,0xffff,1);
     decimal_line(line,"CFG BYTES: ",inspect_app.cfg_size);textline(128,line,0xffff,1);
     textline(140,"APP FILE CRCS AND LAYOUT OK",0x07e0,1);
     textline(152,inspect_app.area_crc_match?"AREA CRC MATCH":"AREA CRC UNVERIFIED",0xffff,1);
     textline(164,"READ ONLY - NOT INSTALL READY",0xfd20,1);
     textline(184,"POWER OFF / ON TO EXIT",0xffff,1);
+#endif
 #else
     decimal_line(line,"FLASH BYTES: ",inspect_info.members[inspect_info.flash_index].size);textline(108,line,0xffff,1);
     textline(124,"FLASH CRC AND HEADER OK",0x07e0,1);
@@ -160,7 +182,9 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef PHASE2_RAM
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #elif defined(PHASE3_RAM)
-#ifdef PHASE3_DEEP
+#ifdef PHASE3_DEVICE
+    textline(8,"MASHINA LOADER P3C",0xfd20,2);
+#elif defined(PHASE3_DEEP)
     textline(8,"MASHINA LOADER P3B",0xfd20,2);
 #else
     textline(8,"MASHINA LOADER P3",0xfd20,2);
@@ -214,6 +238,16 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
     if(file.pos!=size||sf_next(&fat,file.cluster)<0x0ffffff8u||sie_fault)
         result("READ FAILED","BAD FILE CLUSTER CHAIN",0);
+#ifdef PHASE3_DEVICE
+    // The stick is fully checked; stop USB host before touching SPI0.
+    fm1_usb_host_off();probe_status("CHECKING DEVICE FLASH AND KEY");
+    int open_rc=ml_device_open(&inspect_hw);
+    if(open_rc){ml_device_close();result("DEVICE REJECTED","NOR OR EFUSE READ FAILED",0);}
+    rc=fwsc_check_device(ml_device_read,0,inspect_hw.capacity,inspect_hw.efuse_key,&inspect_app,
+                         inspect_info.members[inspect_info.flash_index].size,&inspect_device);
+    ml_device_close();
+    if(rc!=FWSC_OK)result("DEVICE REJECTED",fwsc_error(rc),0);
+#endif
     inspect_success();
 #else
     probe_status("USB HOST START");

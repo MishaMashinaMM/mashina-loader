@@ -26,7 +26,8 @@ typedef struct {
 typedef enum {
     FWSC_OK,FWSC_IO,FWSC_SIZE,FWSC_PREFIX,FWSC_MODEL,FWSC_HEADER,
     FWSC_DIRECTORY,FWSC_MEMBER,FWSC_NO_FLASH,FWSC_FLASH_CRC,FWSC_FLASH_HEADER,
-    FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC
+    FWSC_APP_LAYOUT,FWSC_KEY,FWSC_APP_DIRECTORY,FWSC_APP_CRC,
+    FWSC_DEVICE_IO,FWSC_DEVICE_GEOMETRY,FWSC_DEVICE_LAYOUT,FWSC_DEVICE_KEY
 } fwsc_rc;
 fwsc_rc fwsc_inspect(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,fwsc_info *info);
 /* Strict initial single-bank FM1 profile, not device compatibility. */
@@ -40,5 +41,15 @@ typedef struct {
  * Reads the FAT/package only, never the device flash; key is a package hint. */
 fwsc_rc fwsc_inspect_app(fwsc_read_at read,void *ctx,uint32_t size,fwsc_work *work,
                          const fwsc_info *info,fwsc_app_info *app);
+/* Target-side read-only comparison. read() addresses physical SPI flash.
+ * Physical eFuse key is supplied by the platform's read-only selector logic. */
+typedef struct {
+    uint32_t capacity,app_base;
+    uint16_t efuse_key,effective_key,config_key;
+    uint8_t used_fallback;
+} fwsc_device_info;
+fwsc_rc fwsc_check_device(fwsc_read_at read,void *ctx,uint32_t capacity,uint16_t efuse_key,
+                          const fwsc_app_info *package,uint32_t package_flash_size,
+                          fwsc_device_info *out);
 const char *fwsc_error(fwsc_rc rc);
 #endif

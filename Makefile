@@ -80,9 +80,10 @@ build/phase2-artifact/mashina-loader-phase2-ram.bin: build/phase2-ram.elf
 
 # Phase 3: portable, bounded FWSC reader shared by host tests and FM1 RAM probe.
 .PHONY: phase3-test phase3-ram
-phase3-test: build/fwsc-info
+phase3-test: build/fwsc-info build/device-test
 	python3 tests/test_fwsc.py ./build/fwsc-info
 	python3 tests/test_fwsc_app.py ./build/fwsc-info
+	python3 tests/test_device.py ./build/device-test
 build/fwsc-info: tools/fwsc_info.c phase3/fwsc.c phase3/fwsc.h
 	mkdir -p build
 	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase3 tools/fwsc_info.c phase3/fwsc.c -o $@
@@ -114,4 +115,25 @@ build/phase3b-ram.elf: build/start.o build/phase3b-probe.o build/phase3-fwsc.o b
 	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase3b-ram.map -o $@ $(filter %.o,$^)
 build/phase3b-artifact/mashina-loader-phase3b-ram.bin: build/phase3b-ram.elf
 	mkdir -p build/phase3b-artifact
+	$(OBJCOPY) -O binary -j .text $< $@
+
+build/device-test: tests/test_device.c phase3/fwsc.c phase3/fwsc.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -Iphase3 tests/test_device.c phase3/fwsc.c -o $@
+
+.PHONY: phase3c-ram
+phase3c-ram: build/phase3c-artifact/mashina-loader-phase3c-ram.bin
+	python3 tools/check_elf.py build/phase3c-ram.elf build/phase3c-artifact/mashina-loader-phase3c-ram.bin 0x01c30000 0x01c48000
+	cp docs/TESTING_PHASE3C.md build/phase3c-artifact/READ-ME-FIRST.md
+	(cd build/phase3c-artifact && sha256sum mashina-loader-phase3c-ram.bin > SHA256SUMS)
+build/phase3-device.o: phase3/device_read.c phase3/device_read.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -c $< -o $@
+build/phase3c-probe.o: probe/main.c probe/reader.h phase3/fwsc.h phase3/device_read.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -c $< -o $@
+build/phase3c-ram.elf: build/start.o build/phase3c-probe.o build/phase3-fwsc.o build/phase3-device.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase3c-ram.map -o $@ $(filter %.o,$^)
+build/phase3c-artifact/mashina-loader-phase3c-ram.bin: build/phase3c-ram.elf
+	mkdir -p build/phase3c-artifact
 	$(OBJCOPY) -O binary -j .text $< $@

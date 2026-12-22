@@ -2,7 +2,7 @@
 
 A standalone firmware-selection and recovery system for M-VAVE FM1. The target is to install compatible FM1 `.fwsc` packages directly from a powered USB stick, independently of whatever musical firmware is currently installed, while preserving the recovery bootloader and the unit's hardware identity.
 
-**Current milestone: Phase 1 hardware pass; Phase 3a real FWSC inspection passed; Phase 3b decrypted application inspection.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe, no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
+**Current milestone: Phase 1 hardware pass; Phase 3b application verification passed; Phase 3c physical target comparison.** This repository does not yet contain a bootloader approved for flashing or a universal firmware installer. No flash erase/program code is linked into the initial probe, no `.fwsc` is produced, and its USB transport is read-only. The probe accepts only its companion build-specific fixture file; it does not run arbitrary USB programs. Power-cycle to return to your existing firmware.
 
 ## Roadmap
 
@@ -30,11 +30,16 @@ A portable streaming parser checks FM1 UFW identity, header, directory, member b
 
 Phase 3a passed on physical FM1. Phase 3b verifies the package's key record, decrypted CRC-bearing app files and known single-bank FM1 layout; it does not compare the physical device key or authorize writes. [Phase 3b test instructions](docs/TESTING_PHASE3B.md).
 
+## Phase 3c — physical FM1 compatibility check
+
+P3b passed on a real FM1. P3c extends the read-only test to the actual JEDEC capacity, physical eFuse-derived key, existing boot head and current app's encrypted headers. No flash or eFuse program operations are present. [Phase 3c hardware test](docs/TESTING_PHASE3C.md). It is not an install authorization.
+
 ## Build and test
 
 - `make test`: host-side read-only FAT32 tests (ASan/UBSan).
 - `make cross TOOLCHAIN=/path/to/pi32v2-llvm`: real FM1 RAM probe + matching fixture, with ELF RAM bounds checks. The pinned cross-toolchain is configured in GitHub Actions.
 - `make phase3-test`: portable FWSC inspector synthetic outer and deep application tests.
+- `make phase3c-ram TOOLCHAIN=/path/to/pi32v2-llvm`: read-only physical device comparison, artifact `mashina-loader-phase3c-RAM-ONLY`.
 - `make phase3b-ram TOOLCHAIN=/path/to/pi32v2-llvm`: read-only deep application inspector, artifact `mashina-loader-phase3b-RAM-ONLY`.
 - `make phase3-ram TOOLCHAIN=/path/to/pi32v2-llvm`: RAM-only package inspection, artifact `mashina-loader-phase3-RAM-ONLY`.
 - `make phase2-ram TOOLCHAIN=/path/to/pi32v2-llvm`: Phase 2 RAM-only bootstrap test plus exact 32 KiB fixture; artifact `mashina-loader-phase2-RAM-ONLY`.
