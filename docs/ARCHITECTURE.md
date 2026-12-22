@@ -18,7 +18,7 @@ Use M-Flasher's `run-ram` developer function in the mask-ROM download mode, not 
 | `0x01C7A000..0x01C7C000` | supervisor stack reserve towards top |
 | `0x01C7FD80` and above | retained boot mailbox, left untouched by probe |
 
-Phase 1 link budget is not a bootloader size result. No claim of cold-boot USB enumeration until physically tested. The first probe deliberately contains no flash erase/program code. P4b adds a separate experimental write-enabled RAM target; the earlier probes remain read-only.
+Phase 1 link budget is not a bootloader size result. No claim of cold-boot USB enumeration until physically tested. The first probe deliberately contains no flash erase/program code. P4b adds a separate experimental write-enabled RAM compile-check target, withheld pending independent recovery. The distributed P4b preflight and earlier probes remain read-only.
 
 ## Next: bootloader integration and size gate
 
@@ -35,3 +35,5 @@ A second-stage program can be larger because it loads into RAM from USB; the boo
 - Keep REC/ROM download entry available even with no USB stick, no application or a damaged one. Recovery and normal boot must be tested before publishing a flashable build.
 
 Phase 4b gates the first same-family HYBRID install on an exact full flash comparison with a verified backup on USB, the supported JEDEC chip, and a second physical confirmation. Source sectors are checked against the original CRC32 plan and SHA-256 seals of the intended bytes. The installer verifies every erased and programmed sector and finally all 256 sectors, including untouched ranges, without modifying the boot head or factory reserve. The stock recovery path is retained; actual interrupted-write recovery remains to be demonstrated. See [P4b](TESTING_PHASE4B.md).
+
+**Recovery gate:** the backed-up FM1 has the stock M-VAVE bootloader. M-Flasher v0.13.0 documents that cold REC is provided by m-bootloader, not stock bootloader with stock firmware. Do not assume application-based SysEx download mode after corrupted application. Verify independent recovery before permitting either write-enabled installer or bootloader replacement.

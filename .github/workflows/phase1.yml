@@ -102,15 +102,17 @@ jobs:
           if-no-files-found: error
       - name: Test controlled installation on simulated NOR
         run: make phase4b-test
-      - name: Build Phase 4b EXPERIMENTAL write-enabled RAM installer
+      - name: Cross-link writer for compile and RAM bounds check only (do not distribute)
+        run: make phase4b-writer-check
+      - name: Build Phase 4b read-only backup preflight
         run: |
           set -o pipefail
           make phase4b-ram 2>&1 | tee phase4b-build-log.txt
-          cp phase4b-build-log.txt build/phase4b-artifact/BUILD-LOG.txt
-          printf '%s\n' "$GITHUB_SHA" > build/phase4b-artifact/SOURCE-COMMIT.txt
-          test -z "$(find build/phase4b-artifact -type f -iname '*.fwsc')"
+          cp phase4b-build-log.txt build/phase4b-preflight-artifact/BUILD-LOG.txt
+          printf '%s\n' "$GITHUB_SHA" > build/phase4b-preflight-artifact/SOURCE-COMMIT.txt
+          test -z "$(find build/phase4b-preflight-artifact -type f -iname '*.fwsc')"
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-loader-phase4b-EXPERIMENTAL-WRITES
-          path: build/phase4b-artifact/
+          name: mashina-loader-phase4b-PREFLIGHT-ONLY
+          path: build/phase4b-preflight-artifact/
           if-no-files-found: error

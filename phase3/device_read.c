@@ -23,7 +23,7 @@
 #define DMA_MUX R(0x13000u)
 static int fault,active;
 static uint32_t capacity;
-#ifdef ML_DEVICE_WRITE
+#if defined(ML_DEVICE_STATUS) || defined(ML_DEVICE_WRITE)
 #include "install.h"
 static uint32_t write_jedec;
 static int armed;
@@ -73,7 +73,7 @@ static int efuse_key(uint16_t *out){
     *out=(uint16_t)(value>>8);return 0;
 }
 int ml_device_open(ml_device_hw *out){
-#ifdef ML_DEVICE_WRITE
+#if defined(ML_DEVICE_STATUS) || defined(ML_DEVICE_WRITE)
     armed=0;write_jedec=0;
 #endif
     fault=0;active=0;capacity=0;out->jedec=0;out->capacity=0;out->efuse_key=0;
@@ -94,7 +94,7 @@ int ml_device_open(ml_device_hw *out){
     unsigned e=id&255u;out->jedec=id;
     if(e<16||e>24)return -1;
     capacity=1u<<e;out->capacity=capacity;
-#ifdef ML_DEVICE_WRITE
+#if defined(ML_DEVICE_STATUS) || defined(ML_DEVICE_WRITE)
     write_jedec=id;
 #endif
     return efuse_key(&out->efuse_key);
@@ -108,12 +108,12 @@ int ml_device_read(void *ctx,uint32_t at,uint8_t *out,uint32_t n){
     cs(1);return fault?-1:0;
 }
 void ml_device_close(void){
-#ifdef ML_DEVICE_WRITE
+#if defined(ML_DEVICE_STATUS) || defined(ML_DEVICE_WRITE)
     armed=0;write_jedec=0;
 #endif
     if(active){cs(1);SPI_CON=0;active=0;}capacity=0;
 }
-#ifdef ML_DEVICE_WRITE
+#if defined(ML_DEVICE_STATUS) || defined(ML_DEVICE_WRITE)
 /* P4b only. Hardware protocol follows pinned upstream platform.rs.
  * Refuse any protection bits rather than rewriting a status register. */
 static uint8_t status(uint8_t op){
@@ -124,6 +124,8 @@ int ml_device_check_write_ready(void){
     uint8_t a=status(0x05),b=status(0x35);
     return fault||(a&0x7fu)||(b&0x40u)?-1:0;
 }
+#endif
+#ifdef ML_DEVICE_WRITE
 int ml_device_arm(void){
     armed=0;if(ml_device_check_write_ready())return -1;
     armed=1;return 0;

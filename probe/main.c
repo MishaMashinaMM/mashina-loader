@@ -19,6 +19,9 @@ extern uint32_t ml_usb_stage2(void);
 #include "device_read.h"
 #ifdef PHASE4_INSTALL
 #include "install.h"
+#if defined(PHASE4_PREFLIGHT_ONLY) && defined(ML_DEVICE_WRITE)
+#error "Preflight cannot link write support"
+#endif
 #endif
 #endif
 #else
@@ -118,7 +121,17 @@ static void decimal_line(char out[40],const char *label,uint32_t value){
 }
 __attribute__((noreturn)) static void inspect_success(void){
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
-#ifdef PHASE4_INSTALL
+#ifdef PHASE4_PREFLIGHT_ONLY
+    textline(66,"BACKUP MATCH OK",0x07e0,2);
+    char line[40];
+    decimal_line(line,"APP TO WRITE: ",install_state.changed);textline(92,line,0xffff,1);
+    decimal_line(line,"RESET TO ERASE: ",install_state.reset_nonblank);textline(104,line,0xffff,1);
+    textline(120,"FULL BACKUP BYTE MATCH",0x07e0,1);
+    textline(140,"USB AND FLASH READ OK",0x07e0,1);
+    textline(152,"RECOVERY CHECK PENDING",0xfd20,1);
+    textline(164,"NO FLASH WRITES",0xfd20,1);
+    textline(184,"POWER OFF / ON TO EXIT",0xffff,1);
+#elif defined(PHASE4_INSTALL)
     textline(66,"INSTALL OK",0x07e0,2);
     char line[40];
     decimal_line(line,"APP WRITTEN: ",install_state.app_written);textline(92,line,0xffff,1);
@@ -219,6 +232,7 @@ static int install_end(sqfat_file_t *file){
     if(file->pos!=file->size&&inspect_read_at(file,file->size-1,&last,1))return -1;
     return file->pos!=file->size||sf_next(file->fat,file->cluster)<0x0ffffff8u||sie_fault;
 }
+#ifndef PHASE4_PREFLIGHT_ONLY
 static void install_progress(void *ctx,uint32_t addr){
     (void)ctx;char line[40];decimal_line(line,"WRITING SECTOR: ",addr/ML_SECTOR);
     textline(112,line,0xffff,1);
@@ -234,6 +248,7 @@ __attribute__((noreturn)) static void install_failed(const char *why){
     textline(164,"USE PC DOWNLOAD RECOVERY",0xffff,1);
     for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
 }
+#endif /* !PHASE4_PREFLIGHT_ONLY */
 #endif
 extern uint32_t _bss_start[],_bss_end[];
 __attribute__((noreturn)) void probe_main(void){
@@ -257,7 +272,7 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#ifdef PHASE4_INSTALL
+#if defined(PHASE4_INSTALL) && !defined(PHASE4_PREFLIGHT_ONLY)
     textline(32,"EXPERIMENTAL - INSTALL TEST",0xfd20,1);
 #else
     textline(32,"RAM ONLY - NO FLASH WRITES",0xffff,1);
@@ -333,7 +348,11 @@ __attribute__((noreturn)) void probe_main(void){
     rc=fwsc_compare_plan(ml_device_read,0,&inspect_work,&inspect_device,&inspect_plan);
     if(rc!=FWSC_OK){ml_device_close();result("PLAN REJECTED",fwsc_error(rc),0);}
     install_context ictx={&file,&before};
+#ifdef PHASE4_PREFLIGHT_ONLY
+    ml_install_io io={&ictx,install_source,install_backup,ml_device_read,0,0,0};
+#else
     ml_install_io io={&ictx,install_source,install_backup,ml_device_read,ml_device_erase,ml_device_program,install_progress};
+#endif
     probe_status("CHECKING FULL BACKUP");
     ml_install_rc ir=ml_install_prepare(&io,&install_state);
     if(ir!=ML_INSTALL_OK){ml_device_close();result("PREFLIGHT FAILED",ml_install_error(ir),0);}
@@ -342,6 +361,9 @@ __attribute__((noreturn)) void probe_main(void){
        ml_device_check_write_ready()){
         ml_device_close();result("PREFLIGHT FAILED","FLASH STATE OR PROTECTION",0);
     }
+#ifdef PHASE4_PREFLIGHT_ONLY
+    ml_device_close();
+#else
     /* No write-enable/erase/program before this separate physical hold.
      * The original first PLAY hold is never sufficient. */
     lcd_fill(0,64,240,176,0);lcd_sync();
@@ -366,6 +388,7 @@ __attribute__((noreturn)) void probe_main(void){
     if(ir!=ML_INSTALL_OK)install_failed(ml_install_error(ir));
     if(install_end(&file)||install_end(&before))install_failed("BAD FINAL FILE CHAIN");
     ml_device_close();
+#endif /* PHASE4_PREFLIGHT_ONLY */
 #elif defined(PHASE3_DEVICE)
     // The stick is fully checked; stop USB host before touching SPI0.
     fm1_usb_host_off();probe_status("CHECKING DEVICE FLASH AND KEY");
