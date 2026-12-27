@@ -6,6 +6,14 @@ A standalone firmware-selection and recovery system for M-VAVE FM1. Installs com
 
 Tested artifact: [Phase 10 resident experimental build e6ef90b](https://github.com/MishaMashinaMM/mashina-loader/actions/runs/52114374745/artifacts/17978191330). One-time resident installation still needs a PC and verified same-unit backups; the tested transition was via official m-bootloader. This is an experimental artifact, not a public stable release. New-chip physical tests remain outstanding; standard installer write support for both known NOR chips is enabled.
 
+### Installation and usage
+
+- [One-time computer installation guide](docs/INSTALLATION.md)
+- [Everyday standalone USB user manual](docs/USER_MANUAL.md)
+- [Experimental release notes and hardware limitations](docs/RELEASE_NOTES.md)
+
+A separate release-preparation workflow packages the exact hardware-tested binaries, documentation and corresponding source; it does not publish a GitHub release.
+
 ### Routine use after installing the resident bootloader
 
 1. On a FAT32 USB stick keep the trusted matching `LOADER/LOADER.BIN`, original `.fwsc` files in `FIRMWARE/`, and sufficient free space for numbered 1 MiB raw backups.
