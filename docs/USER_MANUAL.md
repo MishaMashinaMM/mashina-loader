@@ -1,46 +1,72 @@
-# MASHINA LOADER — everyday use
+# MASHINA LOADER — user manual
+
+MASHINA LOADER lets you change the musical firmware on your FM1 using a USB stick. If you have not installed MASHINA LOADER yet, first follow the [one-time installation guide](INSTALLATION.md).
 
 ## Prepare your USB stick
 
-A populated FAT32 USB stick looks like this (firmware names are examples):
+1. Use a FAT32 USB stick with at least 16 MiB of free space recommended.
+2. Extract the MASHINA LOADER download. Copy the **contents** of its USB folder to the root of your stick.
+3. Copy your FM1 firmware files into the FIRMWARE folder. Keep their original `.fwsc` filenames.
+
+For example, the stick should look like this:
 
 ```
-USB root/
-  LOADER/
+LOADER/
     LOADER.BIN
-    BACK0001.BIN   (created automatically; may not exist yet)
-  FIRMWARE/
-    my-synth.fwsc
-    my-sampler.fwsc
+FIRMWARE/
+    mashina.fwsc
+    sampler.fwsc
+    hybrid.fwsc
 ```
 
-Use the trusted LOADER.BIN supplied with the resident release. No renaming of FWSC files is needed. Keep at least 16 MiB free as practical headroom. The automatic backup needs a contiguous 1 MiB run of free clusters and a free directory entry. If allocation fails, save the stick's contents safely and use another FAT32 stick or reformat and copy them back. Keep important backups elsewhere too.
+You can keep other files on the stick. Use the LOADER.BIN supplied by MASHINA LOADER, and safely eject the stick from your computer.
 
-## Change firmware without a PC
+## Install a firmware
 
-1. Switch FM1 off. Connect the powered OTG adapter and prepared stick.
-2. Press and hold PLAY while switching FM1 on. **Release PLAY when the recovery menu appears.**
-3. Highlight **USB STICK**, briefly press and release PLAY. The firmware browser appears. SELECT scrolls; OCT− and OCT+ are alternatives. More names load as you scroll; there is no fixed 32-file limit.
-4. Highlight the wanted firmware. Press and release PLAY once. The loader verifies package/device compatibility, plans sectors, and creates or reuses a verified numbered raw backup in this session. Wait for **BACKUP MATCH OK**. No FM1 flash changes occur before a separate confirmation.
-5. Review the selected package, counts, warnings and backup filename. To install, briefly press and release PLAY again within 120 seconds. To cancel and choose another package, briefly press OCT− or OCT+. A 120-second timeout also returns to the browser. The file selection is not an install confirmation.
-6. Wait for **INSTALL OK**. Do not switch off or unplug powered OTG during write or backup verification. If INSTALL STOPPED or another write/verification failure appears, preserve power and report the exact message; do not blindly reboot.
-7. Switch FM1 off, disconnect OTG, then switch it on normally. The new firmware starts. The same PLAY-at-startup method works independently of the installed musical firmware.
+1. Switch FM1 off.
+2. Connect the powered OTG adapter and the prepared USB stick to FM1.
+3. Press and hold PLAY while switching FM1 on. Release PLAY when the menu appears.
+4. Select **USB STICK**. Briefly press and release PLAY.
+5. Browse the list by turning SELECT, or by pressing OCT− / OCT+.
+6. Highlight the firmware you want. Briefly press and release PLAY once to select it.
+7. Wait for **BACKUP MATCH OK**. Your current FM1 has been backed up to the USB stick. Nothing has been installed yet.
+8. Check that the correct firmware is selected. To install it, briefly press and release PLAY again. To choose a different firmware, press OCT− or OCT+. If you do not confirm within 120 seconds, the loader returns to the firmware list automatically.
+9. Wait until **INSTALL OK** appears. **Do not switch off FM1 or disconnect the USB stick or OTG power while installation is in progress.**
+10. Switch FM1 off. Disconnect the OTG adapter and switch FM1 on normally. Your new firmware starts.
 
-The resident bootloader and unit reserve are excluded from a normal FWSC installation; the menu remains available after a compatible install. Automatic backup files are full raw flash snapshots, not application-specific project exports. They are never silently deleted or overwritten. Musical presets/samples/projects may be overwritten by a package or initialized by the new firmware; export what matters before switching. A raw backup may be restored from PC with M-Flasher when appropriate. This version does **not** restore arbitrary raw BIN backups from USB.
+To change firmware again, repeat these steps. There is no need to reinstall MASHINA LOADER or connect a computer.
 
-## Recovery buttons
+## Backups
 
-| Action | How |
+MASHINA LOADER automatically saves a full backup of your FM1 in the LOADER folder before making changes. Backups have numbered filenames such as BACK0001.BIN. Each takes 1 MiB.
+
+Keep important backups on a computer as well as the USB stick. Old backups are not automatically deleted. If the USB stick has insufficient usable space, try another FAT32 stick or back up its contents and reformat it before trying again.
+
+A full backup is not the same as a firmware-specific project backup. Changing firmware can overwrite or reset your projects, presets and samples. Export anything important from the current firmware before changing it. Full BIN backups can be restored using a computer and M-Flasher; this version does not restore them from a USB stick.
+
+## Start your FM1
+
+| What you want to do | How |
 |---|---|
-| Boot installed app | Normal power-on; or BOOT APP in recovery menu |
-| USB firmware selection | Hold PLAY while switching on, release, select USB STICK |
-| Computer download mode | With the PC data cable already connected, hold REC while switching on, then release after about two seconds. A blank screen is expected before M-Flasher takes over. Alternatively choose DOWNLOAD MODE in the PLAY-at-startup menu |
-| Recovery menu MIDI mode | Select MIDI MODE; the upstream function is retained, but has not been physically retested on this derivative |
+| Use the installed firmware | Switch FM1 on normally. |
+| Open MASHINA LOADER | Hold PLAY while switching on; release when the menu appears, select USB STICK. |
+| Start the firmware from the menu | Choose BOOT APP. |
+| Enter download mode for use with a computer | With FM1 off, connect a USB data cable to the computer. Hold REC while switching FM1 on, then release after about two seconds. Alternatively open the PLAY menu and select DOWNLOAD MODE. |
+| Enter MIDI mode | Open the PLAY menu and select MIDI MODE. |
 
-No stick or missing LOADER.BIN yields USB LOAD ERROR. A corrupt APP1 image fails validation (e.g. BAD LOADER.BIN). Return to BOOT APP or restart and use a valid stick. A successful checksum is not authentication: use only the trusted release file. Normal firmware updates that replace the bootloader itself could remove standalone USB access; reinstall the resident bootloader if appropriate using the one-time procedure.
+## Troubleshooting
 
-## Compatibility
+| Message or problem | What to do |
+|---|---|
+| USB LOAD ERROR | Check the powered OTG adapter, FAT32 stick and LOADER/LOADER.BIN path. |
+| BAD LOADER.BIN | Replace LOADER.BIN with the file from the official MASHINA LOADER download. |
+| No firmware files | Check that your original .fwsc files are in FIRMWARE at the root of the stick. |
+| Backup could not be created | Make more usable free space or try another FAT32 stick. Do not bypass the backup. |
+| Package rejected | Check that it is an FM1 firmware package compatible with your unit and flash chip. |
+| Installation fails or stops | Leave FM1 powered on and connected. Note the exact message and seek help before restarting or attempting another write. |
 
-Old flash chip `856014` passed physical tests with both original bootloaders and the resident derivative. New flash chip `B36014` support is enabled in the standard installer but awaits physical tests. The loader uses package metadata and physical checks, not a list of MASHINA firmware names. Not every possible FWSC layout or package is supported; unsupported cases are rejected rather than executed or forcibly installed. Check that the firmware itself supports your flash chip.
+## Supported devices
 
-See [one-time installation](INSTALLATION.md).
+Old-chip FM1 (`856014`) has been hardware-tested. New-chip FM1 (`B36014`) support is enabled but has not yet been hardware-tested. Always use firmware intended for your FM1 hardware.
+
+See [installation and bootloader replacement](INSTALLATION.md) if you want to return to another bootloader.
