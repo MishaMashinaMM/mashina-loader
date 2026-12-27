@@ -145,6 +145,45 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 }
 
 /* a SCSI command, its data (if any) in: bulk-only transport (CBW, data, CSW). 0, 1 the stick refused it, -1 */
+#ifdef ML_USB_BACKUP_TEST
+static int us_scsi_dir(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n,int write)
+{
+    uint8_t *c = us_cbw;
+    memset(c, 0, 31);
+    memcpy(c, "USBC", 4);
+    us_tag++;
+    memcpy(c + 4, &us_tag, 4);
+    memcpy(c + 8, &n, 4);
+    c[12] = n && !write ? 0x80u : 0;
+    c[14] = (uint8_t)clen;
+    memcpy(c + 15, cdb, clen);
+    if (us_bulk_out(c, 31))
+        return -1;
+    int got=n?(write?(us_bulk_out(d,n)?-1:(int)n):us_bulk_in(d,n)):0;
+    if(got==-1)return -1;
+    if (us_bulk_in(c, 13) != 13 && us_bulk_in(c, 13) != 13)  /* the CSW (again after a stall) */
+        return -1;
+    if(memcmp(c,"USBS",4)||us_le(c+4,4)!=us_tag)return us_fail("BAD USB REPLY");
+    if(!c[12])return got==(int)n&&!us_le(c+8,4)?0:us_fail("SHORT USB TRANSFER");
+    us_err = "STICK ERROR";
+    return 1;                                              /* (the command went through; the stick said no) */
+}
+
+static int us_scsi(const uint8_t *cdb,uint32_t clen,uint8_t *d,uint32_t n){
+    return us_scsi_dir(cdb,clen,d,n,0);
+}
+static int us_write(uint32_t lba){
+    uint8_t cdb[10]={0x2a,0,lba>>24,lba>>16,lba>>8,lba,0,0,1,0};
+    us_lba=~0u;
+    return lba>=us_blocks?us_fail("BAD SECTOR"):us_scsi_dir(cdb,10,us_sec,512,1);
+}
+static int us_flush(void){
+    static const uint8_t cdb[10]={0x35};
+    us_lba=~0u;
+    return us_scsi(cdb,10,0,0);
+}
+
+#else
 static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
 {
     uint8_t *c = us_cbw;
@@ -167,6 +206,8 @@ static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
     us_err = "STICK ERROR";
     return 1;                                              /* (the command went through; the stick said no) */
 }
+
+#endif
 
 static int us_read(uint32_t lba)                           /* a 512-byte sector into us_sec */
 {

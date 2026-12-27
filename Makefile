@@ -433,3 +433,29 @@ build/phase8-chain.elf: build/start.o build/phase8-chain.o build/phase8-usb.o bu
 build/phase8-artifact/mashina-loader-usb-bootstrap-ram.bin: build/phase8-chain.elf
 	mkdir -p build/phase8-artifact
 	$(OBJCOPY) -O binary -j .text $< $@
+
+# Phase 9A: physically verify USB backup creation before integrating the
+# writer into the standard firmware installer. No NOR write symbols linked.
+.PHONY: phase9a-test phase9a-ram
+phase9a-test: build/raw-backup-test
+	./build/raw-backup-test
+build/raw-backup-test: tests/test_raw_backup.c phase9/backup.h probe/reader.h vendor/usb_storage_fat.h vendor/usb_storage_write.h
+	mkdir -p build
+	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Ivendor -Iprobe -Iphase9 $< -o $@
+phase9a-ram: build/phase9a-artifact/mashina-loader-phase9a-backup-ram.bin
+	python3 tools/check_elf.py build/phase9a.elf build/phase9a-artifact/mashina-loader-phase9a-backup-ram.bin 0x01c30000 0x01c48000
+	test -s build/phase9a.map
+	! grep -E 'ml_device_(arm|erase|program|disarm)' build/phase9a.map
+	cp docs/TESTING_USB_BACKUP.md build/phase9a-artifact/READ-ME-FIRST.md
+	(cd build/phase9a-artifact && sha256sum mashina-loader-phase9a-backup-ram.bin > SHA256SUMS)
+build/phase9a-probe.o: probe/main.c phase9/backup.h probe/reader.h phase3/device_read.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase9 -Iphase3 -DML_USB_BACKUP_TEST=1 -DML_STANDARD_INSTALL=1 -c $< -o $@
+build/phase9a-device.o: phase3/device_read.c phase3/device_read.h vendor/fm1_time.h
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase3 -DML_STANDARD_INSTALL=1 -c $< -o $@
+build/phase9a.elf: build/start.o build/phase9a-probe.o build/phase9a-device.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase9a.map -o $@ $(filter %.o,$^)
+build/phase9a-artifact/mashina-loader-phase9a-backup-ram.bin: build/phase9a.elf
+	mkdir -p build/phase9a-artifact
+	$(OBJCOPY) -O binary -j .text $< $@

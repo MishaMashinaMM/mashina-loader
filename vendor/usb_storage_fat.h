@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Small read-only FAT32 reader for MASHINA and named .MFB backups.
- * One cached sector, no filesystem writes. Caller supplies the block reader.
+ * Small FAT32 reader for MASHINA and named .MFB backups.
+ * One cached sector. The separate append-only writer uses the same geometry.
  */
 #ifndef MASHINA_USB_STORAGE_FAT_H
 #define MASHINA_USB_STORAGE_FAT_H
@@ -8,7 +8,12 @@
 #if defined(MASHINA_HOST_TEST)
 #include <string.h>
 #endif
-typedef struct {uint32_t blocks,fat,data,spc,root,max,fatsz;uint8_t *sec;int (*read)(void *,uint32_t);void *ctx;} sqfat_t;
+typedef struct {uint32_t blocks,fat,data,spc,root,max,fatsz;uint8_t *sec;int (*read)(void *,uint32_t);void *ctx;
+#ifdef ML_USB_BACKUP_TEST
+    int (*write)(void *,uint32_t);int (*flush)(void *);
+    uint32_t part,end,fatbase,nf,fsinfo,backupboot,reserved;
+#endif
+} sqfat_t;
 /* Display names are bounded; cluster and length always identify the exact file. */
 typedef struct {uint32_t cluster,size;char name[23];} sqfat_named_t;
 static uint32_t sf_le(const uint8_t *p,uint32_t n){uint32_t v=0;while(n)v=(v<<8)|p[--n];return v;}
@@ -24,6 +29,11 @@ static int sf_boot(sqfat_t *f,uint32_t part){
     if(clusters<65525||clusters>0x0fffffed||fat<=((clusters+1)/128))return -1;
     uint32_t flags=sf_le(b+40,2),active=(flags&128)?flags&15:0;if(active>=nf)return -1;
     f->spc=spc;f->fat=part+reserved+active*fat;f->data=part+rel;f->fatsz=fat;f->max=clusters+1;f->root=sf_le(b+44,4)&0x0fffffff;
+#ifdef ML_USB_BACKUP_TEST
+    f->reserved=reserved;f->part=part;f->end=part+total;f->fatbase=part+reserved;f->nf=(flags&128)?1:nf;
+    if(flags&128)f->fatbase=f->fat;
+    f->fsinfo=sf_le(b+48,2);f->backupboot=sf_le(b+50,2);
+#endif
     return sf_cluster(f,f->root)?0:-1;
 }
 static int sf_mount(sqfat_t *f){

@@ -19,7 +19,13 @@ int memcmp(const void *,const void *,size_t);
 #error "FWSC browser must use the standard installer"
 #endif
 #endif
-#ifdef PHASE2_RAM
+#if defined(ML_USB_BACKUP_TEST)
+#include "device_read.h"
+#include "backup.h"
+#if defined(ML_DEVICE_WRITE) || defined(PHASE4_INSTALL)
+#error "P9 backup-only test must not link NOR write support"
+#endif
+#elif defined(PHASE2_RAM)
 #ifdef ML_USB_APP_CHAIN
 #include "app_chain.h"
 #include "app_expected.h"
@@ -123,6 +129,56 @@ static uint32_t sie_rd(uint32_t r){
 }
 #include "usb_storage_host.h"
 static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);return r||sie_fault;}
+#ifdef ML_USB_BACKUP_TEST
+static int backup_write_sector(void *ctx,uint32_t lba){(void)ctx;return us_write(lba)||sie_fault;}
+static int backup_flush(void *ctx){(void)ctx;return us_flush()||sie_fault;}
+static void backup_progress(unsigned stage,uint32_t at){
+    static const char *labels[]={"SAVING RAW FLASH TO USB","VERIFYING RAW BACKUP","PUBLISHING BACKUP FILE","REOPENING AND VERIFYING"};
+    fm1_wdt_feed();
+    if(at%32768u)return;
+    textline(114,labels[stage],0xffff,1);
+    unsigned pct=at/(ML_RAW_BACKUP_BYTES/100u);if(pct>100)pct=100;
+    char line[]="PROGRESS:   000%";
+    line[12]=(char)('0'+pct/100u);line[13]=(char)('0'+pct/10u%10u);line[14]=(char)('0'+pct%10u);
+    textline(128,line,0xffff,1);
+}
+__attribute__((noreturn)) static void backup_test(void){
+    ml_device_hw hw;
+    probe_status("CHECKING DEVICE FLASH");
+    if(ml_device_open(&hw)||!ml_device_supported_read(hw.jedec,hw.capacity)){
+        ml_device_close();result("DEVICE REJECTED","UNSUPPORTED NOR OR EFUSE",0);
+    }
+    probe_status("USB HOST START");
+    int mounted=0;
+    for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
+    if(!mounted){ml_device_close();result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);}
+    sqfat_t fat={.blocks=us_blocks,.sec=us_sec,.read=read_sector,.write=backup_write_sector,.flush=backup_flush};
+    uint32_t folder=0,size=0;
+    if(sf_mount(&fat)||probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size)||sie_fault){
+        ml_device_close();result("USB BACKUP FAILED","NEED FAT32 AND /LOADER FOLDER",0);
+    }
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"CREATING BACKUP",0xfd20,2);
+    textline(88,"NO FM1 FLASH WRITES",0x07e0,1);
+    textline(150,"DO NOT UNPLUG OR POWER OFF",0xfd20,1);
+    char name[9];
+    ml_backup_rc rc=ml_backup_create(&fat,folder,ml_device_read,0,backup_progress,name);
+    ml_device_close();
+    if(rc!=ML_BAK_OK||sie_fault){
+        static const char *errors[]={"USB TRANSPORT ERROR","NO SPACE / DIRECTORY / USB ERROR","NOR READ FAILED","USB WRITE OR FLUSH FAILED","BACKUP DATA VERIFY FAILED","PUBLISH FAILED - CHECK USB","FILE READBACK FAILED"};
+        result("USB BACKUP FAILED",errors[rc],0);
+    }
+    fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"USB BACKUP OK",0x07e0,2);
+    char path[]="LOADER/BACK0000.BIN";memcpy(path+7,name,8);
+    textline(92,path,0xffff,1);
+    textline(108,"1048576 BYTES SAVED",0xffff,1);
+    textline(124,"FULL BYTE READBACK OK",0x07e0,1);
+    textline(140,"NO FM1 FLASH WRITES",0x07e0,1);
+    textline(170,"REMOVE USB - POWER OFF / ON",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+#endif
 #ifdef PHASE3_RAM
 /* Adapt the tested FAT32 forward-only file reader to the portable inspector.
  * Skipped bytes are actually read; don't bypass chain traversal or bounds. */
@@ -477,7 +533,9 @@ __attribute__((noreturn)) void probe_main(void){
     fm1_core1_stop();for(uint32_t *p=_bss_start;p<_bss_end;p++)*p=0;
     fm1_wdt_stop();fm1_time_init();fm1_usb_host_off();
     lcd_init();
-#ifdef PHASE2_RAM
+#ifdef ML_USB_BACKUP_TEST
+    textline(8,"MASHINA LOADER P9A",0xfd20,2);
+#elif defined(PHASE2_RAM)
 #ifdef ML_USB_APP_CHAIN
     textline(8,"MASHINA BOOT P8",0xfd20,2);
 #else
@@ -514,7 +572,9 @@ __attribute__((noreturn)) void probe_main(void){
 #else
     textline(8,"MASHINA LOADER",0xfd20,2);
 #endif
-#if defined(ML_USB_APP_CHAIN)
+#if defined(ML_USB_BACKUP_TEST)
+    textline(32,"USB BACKUP ONLY - NO NOR WRITES",0xffff,1);
+#elif defined(ML_USB_APP_CHAIN)
     textline(32,"USB BOOTSTRAP - RAM TEST",0xfd20,1);
 #elif defined(ML_USB_APP_START)
     textline(32,"STARTED FROM USB - EXPERIMENTAL",0x07e0,1);
@@ -543,7 +603,9 @@ __attribute__((noreturn)) void probe_main(void){
      * and write confirmation is separately gated by the full backup. */
     textline(64,"STARTING USB INSTALLER",0xffff,1);
 #endif
-#ifdef PHASE2_RAM
+#if defined(ML_USB_BACKUP_TEST)
+    backup_test();
+#elif defined(PHASE2_RAM)
 #ifdef ML_USB_APP_CHAIN
     probe_status("READING LOADER/LOADER.BIN");
     uint32_t n=ml_usb_stage2();
