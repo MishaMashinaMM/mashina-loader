@@ -8,6 +8,10 @@ The supplied CLI uses the pinned fm1t.py driver, pyserial and the existing verif
 
 This experimental fallback is limited to the owner's presently known old-chip FM1 recovery profile (key 980F, type 3, JEDEC 856014), reflecting the upstream tooling; it is not the standard FWSC loader's hardware policy. New-chip support in the standard installer remains enabled, but hardware untested.
 
+## Physical result (2026-12-27)
+
+Both the read-only gate and actual controlled restoration passed on the owner's old-chip FM1. The verified dedicated helper restored the stock bootloader from official m-bootloader using two same-unit pre-change reference dumps, wrote only the four boot sectors (header last), and reported BOOT RESTORE OK - FULL 1 MiB MATCH. MASHINA started normally. This is not a test of recovery after a power interruption and is not a validation on the new chip. The resident loader was subsequently independently validated; this helper is not required for regular USB installs. See [full test record](../docs/TESTING_RESIDENT_BOOT.md).
+
 ## First physical gate: READ ONLY
 
 Install the separately named XIAO UF2 (not an FM1 image) while the FM1 is disconnected. Use precisely the previously validated wiring (D6 to green D+, D7 to white D-, actual ground to GND; red and shield disconnected). Use the normal hardware cold-entry sequence with the FM1 off initially and the COM console open and continuously drained. Verify UBOOT READY and run only the read-only default CLI against the two same-unit pre-boot reference backup files. Supply a fresh filename for the current snapshot. Expected result on the untouched stock-bootloader test unit: BOOT ALREADY MATCHES - NO FM1 FLASH WRITES. If any non-boot byte changed since the reference due to normal application operation, capture a new matching same-unit pair through the original Transporter in ROM mode and use that reference instead. Keep the original backup safe. No boot-sector write test is authorized until a separately agreed procedure.
