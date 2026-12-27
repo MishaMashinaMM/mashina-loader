@@ -7,7 +7,7 @@
 #include "reader.h"
 #include "browser.h"
 #define ML_STANDARD_INSTALL 1
-#include "../phase3/device_read.h"
+#include "../src/flash/device_read.h"
 
 #define FAT 32u
 #define FATSZ 600u
