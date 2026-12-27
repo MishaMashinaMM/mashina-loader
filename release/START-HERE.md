@@ -1,20 +1,18 @@
-# MASHINA LOADER v0.1.0-experimental
+# MASHINA LOADER v0.1.0
 
-**This is experimental.** The old-chip FM1 hardware test passed. New-chip standard write support is enabled but physical testing is still outstanding.
+Install compatible FM1 firmware directly from USB. Old-chip FM1 tests passed on two units, with either original stock or official m-bootloader as the starting point. New-chip support is enabled but awaits physical testing.
 
 ## Install once using your computer
 
-Read **[docs/INSTALLATION.md](docs/INSTALLATION.md)** first. Back up the entire FM1. The tested initial path uses official m-bootloader 3.1 if you have the stock bootloader, then installs the MASHINA LOADER .boot file with M-Flasher. If you already have official m-bootloader, only the resident installation is needed.
+Read **[docs/INSTALLATION.md](docs/INSTALLATION.md)** first. One bootloader operation with M-Flasher installs MASHINA LOADER directly from stock or official m-bootloader. No intermediate bootloader installation is required. Keep a full same-unit recovery backup; M-Flasher automatically saves one before writing.
 
-- PC/ contains the bootloader file (this is NOT a FWSC).
-- USB/ contains the second-stage loader and a folder for your own FWSC files.
+- PC/MASHINA-LOADER.boot is the bootloader file (not a FWSC).
+- USB/ contains the USB installer and a folder for your own firmware files.
 
-## Use after one-time setup
+## Use without a computer after setup
 
-Copy the contents of USB/ to the root of a FAT32 stick, add your FWSC files to FIRMWARE, and keep space for backups. Connect powered OTG and hold PLAY while switching on. Release PLAY, choose USB STICK and select the firmware. One brief PLAY press checks it and creates a backup; a second brief PLAY press confirms the install.
+Copy the contents of USB/ to the root of a FAT32 stick, add original .fwsc files to FIRMWARE, and keep space for backups. Connect powered OTG while FM1 is off, hold PLAY while switching on, release when the menu appears, select USB STICK and browse the firmware files. One brief PLAY press selects and verifies the firmware and creates a backup; a second separate brief PLAY press confirms the install.
 
-Read **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)** for all instructions, including timeout, cancel and backup behavior.
+Read **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)** for exact steps, timeout, cancel and backup behavior. See [release notes](docs/RELEASE_NOTES.md) for hardware and package compatibility limitations. No firmware packages or computer flasher executables are included. XIAO is an emergency fallback only, not part of normal installation.
 
-See [release notes](docs/RELEASE_NOTES.md) for compatibility and testing limits. No firmware packages or computer flasher executables are included. XIAO is an emergency fallback only, not part of normal installation.
-
-Project and source: https://github.com/MishaMashinaMM/mashina-loader
+Project: https://github.com/MishaMashinaMM/mashina-loader
