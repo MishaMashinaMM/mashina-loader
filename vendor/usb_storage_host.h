@@ -145,7 +145,7 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 }
 
 /* a SCSI command, its data (if any) in: bulk-only transport (CBW, data, CSW). 0, 1 the stick refused it, -1 */
-#ifdef ML_USB_BACKUP_TEST
+#if defined(ML_USB_BACKUP_TEST) || defined(ML_USB_AUTO_BACKUP)
 static int us_scsi_dir(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n,int write)
 {
     uint8_t *c = us_cbw;

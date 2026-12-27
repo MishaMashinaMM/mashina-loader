@@ -15,9 +15,15 @@ int memcmp(const void *,const void *,size_t);
 #endif
 #ifdef ML_FWSC_BROWSER
 #include "browser.h"
+#ifdef ML_USB_AUTO_BACKUP
+#include "session.h"
+#endif
 #ifndef ML_STANDARD_INSTALL
 #error "FWSC browser must use the standard installer"
 #endif
+#endif
+#if defined(ML_USB_AUTO_BACKUP) && (!defined(ML_FWSC_BROWSER) || !defined(ML_USB_APP_START) || !defined(PHASE4_FULL_TEST) || !defined(ML_DEVICE_WRITE))
+#error "P9B automatic backup requires the standard USB installer"
 #endif
 #if defined(ML_USB_BACKUP_TEST)
 #include "device_read.h"
@@ -28,7 +34,11 @@ int memcmp(const void *,const void *,size_t);
 #elif defined(PHASE2_RAM)
 #ifdef ML_USB_APP_CHAIN
 #include "app_chain.h"
+#ifdef ML_USB_AUTO_CHAIN
+#include "p9b_app_expected.h"
+#else
 #include "app_expected.h"
+#endif
 #include "sha256.h"
 #else
 #include "phase2_fixture_expected.h"
@@ -129,7 +139,7 @@ static uint32_t sie_rd(uint32_t r){
 }
 #include "usb_storage_host.h"
 static int read_sector(void *ctx,uint32_t lba){(void)ctx;int r=us_read(lba);return r||sie_fault;}
-#ifdef ML_USB_BACKUP_TEST
+#if defined(ML_USB_BACKUP_TEST) || defined(ML_USB_AUTO_BACKUP)
 static int backup_write_sector(void *ctx,uint32_t lba){(void)ctx;return us_write(lba)||sie_fault;}
 static int backup_flush(void *ctx){(void)ctx;return us_flush()||sie_fault;}
 static void backup_progress(unsigned stage,uint32_t at){
@@ -142,6 +152,30 @@ static void backup_progress(unsigned stage,uint32_t at){
     line[12]=(char)('0'+pct/100u);line[13]=(char)('0'+pct/10u%10u);line[14]=(char)('0'+pct%10u);
     textline(128,line,0xffff,1);
 }
+__attribute__((noreturn)) static void backup_error(ml_backup_rc rc){
+    static const char *errors[]={"USB TRANSPORT ERROR","NO SPACE / DIRECTORY / USB ERROR","NOR READ FAILED","USB WRITE OR FLUSH FAILED","BACKUP DATA VERIFY FAILED","PUBLISH FAILED - CHECK USB","FILE READBACK FAILED"};
+#ifdef ML_USB_AUTO_BACKUP
+    ml_device_disarm();
+#endif
+    ml_device_close();fm1_usb_host_off();
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"USB BACKUP FAILED",0xf800,2);
+    textline(92,errors[rc],0xffff,1);
+    textline(114,"NO FM1 FLASH WRITES",0x07e0,1);
+    textline(138,"CHECK USB STICK ON PC",0xfd20,1);
+    textline(170,"POWER OFF / ON TO EXIT",0xffff,1);
+    for(;;){fm1_wdt_feed();fm1_delay_ms(100);}
+}
+#endif
+#ifdef ML_USB_AUTO_BACKUP
+static ml_backup_session backup_session;
+static void backup_path_line(char line[32]){
+    const char path[]="LOADER/BACK0000.BIN";
+    memcpy(line,path,sizeof path);
+    memcpy(line+7,backup_session.name,8);
+}
+#endif
+#ifdef ML_USB_BACKUP_TEST
 __attribute__((noreturn)) static void backup_test(void){
     ml_device_hw hw;
     probe_status("CHECKING DEVICE FLASH");
@@ -164,10 +198,7 @@ __attribute__((noreturn)) static void backup_test(void){
     char name[9];
     ml_backup_rc rc=ml_backup_create(&fat,folder,ml_device_read,0,backup_progress,name);
     ml_device_close();
-    if(rc!=ML_BAK_OK||sie_fault){
-        static const char *errors[]={"USB TRANSPORT ERROR","NO SPACE / DIRECTORY / USB ERROR","NOR READ FAILED","USB WRITE OR FLUSH FAILED","BACKUP DATA VERIFY FAILED","PUBLISH FAILED - CHECK USB","FILE READBACK FAILED"};
-        result("USB BACKUP FAILED",errors[rc],0);
-    }
+    if(rc!=ML_BAK_OK||sie_fault)backup_error(rc);
     fm1_usb_host_off();lcd_fill(0,64,240,176,0);lcd_sync();
     textline(66,"USB BACKUP OK",0x07e0,2);
     char path[]="LOADER/BACK0000.BIN";memcpy(path+7,name,8);
@@ -250,6 +281,9 @@ __attribute__((noreturn)) static void inspect_success(void){
     decimal_line(line,"VERIFIED SECTORS: ",install_state.verified);textline(116,line,0xffff,1);
     textline(140,"BOOT AND RESERVE UNCHANGED",0x07e0,1);
     textline(152,"FULL BYTE READBACK OK",0x07e0,1);
+#ifdef ML_USB_AUTO_BACKUP
+    char path[32];backup_path_line(path);textline(166,path,0x07e0,1);
+#endif
     textline(184,"REMOVE USB - POWER OFF / ON",0xffff,1);
 #elif defined(PHASE4_PLAN)
     textline(66,"DRY RUN OK",0x07e0,2);
@@ -537,12 +571,18 @@ __attribute__((noreturn)) void probe_main(void){
     textline(8,"MASHINA LOADER P9A",0xfd20,2);
 #elif defined(PHASE2_RAM)
 #ifdef ML_USB_APP_CHAIN
+#ifdef ML_USB_AUTO_CHAIN
+    textline(8,"MASHINA BOOT P9B",0xfd20,2);
+#else
     textline(8,"MASHINA BOOT P8",0xfd20,2);
+#endif
 #else
     textline(8,"MASHINA LOADER P2",0xfd20,2);
 #endif
 #elif defined(PHASE3_RAM)
-#if defined(ML_USB_APP_START)
+#if defined(ML_USB_AUTO_BACKUP)
+    textline(8,"MASHINA LOADER P9B",0xfd20,2);
+#elif defined(ML_USB_APP_START)
     textline(8,"MASHINA LOADER P8",0xfd20,2);
 #elif defined(ML_FWSC_BROWSER)
     textline(8,"MASHINA LOADER P7B",0xfd20,2);
@@ -576,6 +616,8 @@ __attribute__((noreturn)) void probe_main(void){
     textline(32,"USB BACKUP ONLY - NO NOR WRITES",0xffff,1);
 #elif defined(ML_USB_APP_CHAIN)
     textline(32,"USB BOOTSTRAP - RAM TEST",0xfd20,1);
+#elif defined(ML_USB_AUTO_BACKUP)
+    textline(32,"AUTO BACKUP - EXPERIMENTAL",0x07e0,1);
 #elif defined(ML_USB_APP_START)
     textline(32,"STARTED FROM USB - EXPERIMENTAL",0x07e0,1);
 #elif defined(ML_STANDARD_INSTALL)
@@ -656,7 +698,11 @@ __attribute__((noreturn)) void probe_main(void){
     probe_status("USB HOST START");
     int mounted=0;for(unsigned i=0;i<3;i++){sie_fault=0;if(!us_mount()&&!sie_fault){mounted=1;break;}fm1_usb_host_off();us_wait_ms(300);}
     if(!mounted)result("USB ERROR",sie_fault?"SIE ACCESS FAILED":us_err,0);
+#ifdef ML_USB_AUTO_BACKUP
+    sqfat_t fat={.blocks=us_blocks,.sec=us_sec,.read=read_sector,.write=backup_write_sector,.flush=backup_flush};
+#else
     sqfat_t fat={us_blocks,0,0,0,0,0,0,us_sec,read_sector,0};
+#endif
     uint32_t folder=0,size=0,first=0;
     if(sf_mount(&fat))result("READ FAILED","FAT32 MOUNT FAILED",0);
 #ifdef ML_FWSC_BROWSER
@@ -681,6 +727,9 @@ __attribute__((noreturn)) void probe_main(void){
     if(probe_find(&fat,fat.root,"LOADER     ",1,&folder,&size)||
        probe_find(&fat,folder,"TEST    FWS",0,&first,&size))
         result("READ FAILED","MISSING LOADER/TEST.FWS",0);
+#endif
+#ifdef ML_USB_AUTO_BACKUP
+check_selected_again: ;
 #endif
     probe_status("CHECKING FWSC - PLEASE WAIT");
     sqfat_file_t file={&fat,first,first,0,size};
@@ -726,12 +775,48 @@ __attribute__((noreturn)) void probe_main(void){
 #ifdef ML_FWSC_BROWSER
     uint32_t ignored_size=0;
     int found=probe_find(&fat,fat.root,"LOADER     ",1,&folder,&ignored_size);
+#ifdef ML_USB_AUTO_BACKUP
+    if(found||sie_fault){ml_device_close();result("BACKUP REJECTED","INVALID LOADER DIRECTORY",0);}
+    if(!ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)||ml_device_check_write_ready()){
+        ml_device_close();result("DEVICE REJECTED","FLASH STATE OR PROTECTION",0);
+    }
+    if(!inspect_plan.changed){
+        lcd_fill(0,64,240,176,0);lcd_sync();
+        textline(66,"NO CHANGES NEEDED",0x07e0,2);
+        textline(96,"PACKAGE ALREADY MATCHES",0xffff,1);
+        textline(116,"NO FM1 FLASH WRITES",0x07e0,1);
+        textline(150,"OCT +/- - BACK TO LIST",0xffff,1);
+        textline(164,"120 SEC - AUTO BACK TO LIST",0xffff,1);
+        textline(180,"POWER OFF TO EXIT",0xfd20,1);
+        (void)browser_dialog_wait(0);
+        browser_discard_preflight();continue;
+    }
+    if(!backup_session.first){
+        lcd_fill(0,64,240,176,0);lcd_sync();
+        textline(66,"CREATING BACKUP",0xfd20,2);
+        textline(88,"NO FM1 FLASH WRITES",0x07e0,1);
+        textline(150,"DO NOT UNPLUG OR POWER OFF",0xfd20,1);
+    }
+    sqfat_file_t saved;
+    int created=0;
+    ml_backup_rc br=ml_backup_session_get(&fat,folder,&backup_session,ml_device_read,0,backup_progress,&saved,&created);
+    if(br!=ML_BAK_OK||sie_fault)backup_error(br);
+    if(created){
+        /* The filesystem has just been written. Recheck the selected
+         * directory entry and the complete package/plan from scratch. */
+        browser_check(ml_browser_validate(&fat,firmware_dir,browser_selected,browser_page.total));
+        lcd_fill(0,64,240,176,0);lcd_sync();
+        goto check_selected_again;
+    }
+    before_first=saved.first;before_size=saved.size;
+#else
     if(found==1&&!sie_fault){browser_dry_run();browser_discard_preflight();continue;}
     if(found||sie_fault)result("BACKUP REJECTED","INVALID LOADER DIRECTORY",0);
     found=probe_find(&fat,folder,"BEFORE  BIN",0,&before_first,&before_size);
     if(found==1&&!sie_fault){browser_dry_run();browser_discard_preflight();continue;}
     if(found||sie_fault||before_size!=ML_CAPACITY)
         result("BACKUP REJECTED","LOADER/BEFORE.BIN - 1 MIB",0);
+#endif
 #endif
     if(!ml_device_supported_write(inspect_hw.jedec,inspect_hw.capacity)){
         ml_device_close();result("DEVICE REJECTED","UNSUPPORTED WRITE GEOMETRY",0);
@@ -802,6 +887,9 @@ __attribute__((noreturn)) void probe_main(void){
     textline(156,"OCT +/- - BACK TO LIST",0xffff,1);
     textline(168,"120 SEC - AUTO BACK TO LIST",0xffff,1);
     textline(180,"DO NOT REMOVE USB AFTER START",0xfd20,1);
+#ifdef ML_USB_AUTO_BACKUP
+    char path[32];backup_path_line(path);textline(192,path,0x07e0,1);
+#endif
 #else
     textline(144,"RELEASE THEN HOLD PLAY 2 SEC",0xffff,1);
     textline(158,"120 SEC LIMIT - OR POWER OFF",0xffff,1);
@@ -809,8 +897,13 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
 #ifdef ML_STANDARD_INSTALL
     if(inspect_hw.jedec==0xb36014u){
+#ifdef ML_USB_AUTO_BACKUP
+        textline(206,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
+        textline(218,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
+#else
         textline(194,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
         textline(206,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
+#endif
     }
 #endif
 #ifdef ML_FWSC_BROWSER
@@ -820,6 +913,16 @@ __attribute__((noreturn)) void probe_main(void){
     }
 #else
     if(!confirm_hold(200)){ml_device_close();result("TEST CANCELLED","NO FLASH WRITES",0);}
+#endif
+#ifdef ML_USB_AUTO_BACKUP
+    /* Confirmation is distinct from actual NOR authorization. The newly
+     * saved same-session backup must still reopen and match every byte. */
+    lcd_fill(0,64,240,176,0);lcd_sync();
+    textline(66,"CHECKING BACKUP",0xfd20,2);
+    textline(88,"NO FM1 FLASH WRITES",0x07e0,1);
+    textline(150,"DO NOT UNPLUG OR POWER OFF",0xfd20,1);
+    ml_backup_rc final_backup=ml_backup_session_match(&fat,folder,&backup_session,ml_device_read,0,backup_progress,&before);
+    if(final_backup!=ML_BAK_OK||sie_fault)backup_error(final_backup);
 #endif
 #ifdef ML_STANDARD_INSTALL
     if(ml_device_arm_standard(install_state.allowed)){

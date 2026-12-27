@@ -439,7 +439,7 @@ build/phase8-artifact/mashina-loader-usb-bootstrap-ram.bin: build/phase8-chain.e
 .PHONY: phase9a-test phase9a-ram
 phase9a-test: build/raw-backup-test
 	./build/raw-backup-test
-build/raw-backup-test: tests/test_raw_backup.c phase9/backup.h probe/reader.h vendor/usb_storage_fat.h vendor/usb_storage_write.h
+build/raw-backup-test: tests/test_raw_backup.c phase9/backup.h phase9/session.h probe/reader.h vendor/usb_storage_fat.h vendor/usb_storage_write.h
 	mkdir -p build
 	$(HOSTCC) -std=c11 -O2 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Ivendor -Iprobe -Iphase9 $< -o $@
 phase9a-ram: build/phase9a-artifact/mashina-loader-phase9a-backup-ram.bin
@@ -458,4 +458,34 @@ build/phase9a.elf: build/start.o build/phase9a-probe.o build/phase9a-device.o bu
 	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase9a.map -o $@ $(filter %.o,$^)
 build/phase9a-artifact/mashina-loader-phase9a-backup-ram.bin: build/phase9a.elf
 	mkdir -p build/phase9a-artifact
+	$(OBJCOPY) -O binary -j .text $< $@
+
+# Phase 9B: same verified APP1 chain, standard installer with automatic
+# recovery backup. Keep the manual-backup P8 and backup-only P9A targets.
+.PHONY: phase9b-ram
+phase9b-ram: build/phase9b-artifact/mashina-loader-p9b-usb-bootstrap-ram.bin build/phase9b-artifact/LOADER/LOADER.BIN
+	python3 tools/check_elf.py build/phase9b-chain.elf build/phase9b-artifact/mashina-loader-p9b-usb-bootstrap-ram.bin 0x01c48000 0x01c58000
+	python3 tools/check_elf.py build/phase9b-app.elf build/phase9b-app.raw 0x01c30000 0x01c48000
+	cp docs/TESTING_AUTO_BACKUP_INSTALL.md build/phase9b-artifact/READ-ME-FIRST.md
+	(cd build/phase9b-artifact && sha256sum mashina-loader-p9b-usb-bootstrap-ram.bin LOADER/LOADER.BIN > SHA256SUMS)
+build/phase9b-app.o: probe/main.c probe/reader.h probe/browser.h phase9/backup.h phase9/session.h phase3/fwsc.h phase3/device_read.h phase4/install.h phase7/standard.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) $(STD_FLAGS) -Iphase9 -DML_USB_AUTO_BACKUP=1 -DML_FWSC_BROWSER=1 -DML_USB_APP_START=1 -DPHASE3_RAM=1 -DPHASE3_DEEP=1 -DPHASE3_DEVICE=1 -DPHASE4_PLAN=1 -DPHASE4_INSTALL=1 -DPHASE4_FULL_TEST=1 -DML_DEVICE_WRITE=1 -c $< -o $@
+build/phase9b-app.elf: build/start.o build/phase9b-app.o build/phase7a-fwsc.o build/phase7a-device.o build/phase7a-install.o build/phase7a-standard.o build/phase4b-sha256.o build/libc.o probe/probe.ld
+	$(LD_FM1) --gc-sections -T probe/probe.ld -Map build/phase9b-app.map -o $@ $(filter %.o,$^)
+build/phase9b-app.raw: build/phase9b-app.elf
+	$(OBJCOPY) -O binary -j .text $< $@
+build/phase9b-app.stamp: build/phase9b-app.raw tools/make_loader_app.py tools/check_elf.py
+	python3 tools/check_elf.py build/phase9b-app.elf build/phase9b-app.raw 0x01c30000 0x01c48000
+	python3 tools/make_loader_app.py build/phase9b-app.raw build/phase9b-artifact/LOADER/LOADER.BIN build/p9b_app_expected.h
+	touch $@
+build/phase9b-artifact/LOADER/LOADER.BIN build/p9b_app_expected.h: build/phase9b-app.stamp
+	@test -s $@
+build/phase9b-chain.o: probe/main.c phase8/app_chain.h phase4/sha256.h build/p9b_app_expected.h $(wildcard vendor/*)
+	mkdir -p build
+	$(CC_FM1) $(CFLAGS_FM1) -Iphase8 -Iphase4 -DPHASE2_RAM=1 -DML_USB_APP_CHAIN=1 -DML_USB_AUTO_CHAIN=1 -c $< -o $@
+build/phase9b-chain.elf: build/start.o build/phase9b-chain.o build/phase8-usb.o build/phase4b-sha256.o build/libc.o probe/chain.ld
+	$(LD_FM1) --gc-sections -T probe/chain.ld -Map build/phase9b-chain.map -o $@ $(filter %.o,$^)
+build/phase9b-artifact/mashina-loader-p9b-usb-bootstrap-ram.bin: build/phase9b-chain.elf
+	mkdir -p build/phase9b-artifact
 	$(OBJCOPY) -O binary -j .text $< $@

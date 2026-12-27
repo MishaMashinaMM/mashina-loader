@@ -6,7 +6,7 @@
 #include <string.h>
 #define MASHINA_HOST_TEST 1
 #define ML_USB_BACKUP_TEST 1
-#include "backup.h"
+#include "session.h"
 #define BLOCKS 70000u
 #define FAT 32u
 #define FATSZ 600u
@@ -92,5 +92,26 @@ int main(void){
     format();f=mount();for(unsigned i=2;i<16;i++)entry(clu(3)+32*i,"OTHER   TXT",32,4,3);
     assert(ml_backup_create(&f,3,source,0,progress,name)==ML_BAK_SPACE&&!writes);
     puts("PASS: full/fragmented space, full directory, FAT mirror disagreement fail closed");
+    /* The combined installer must use only a new same-session backup.
+     * A previous file or a cancelled install must never create a duplicate. */
+    format();f=mount();ml_backup_session state={0};sqfat_file_t saved;
+    int created=-1;
+    assert(ml_backup_session_get(&f,3,&state,source,0,progress,&saved,&created)==ML_BAK_OK&&created==1);
+    assert(!strcmp(state.name,"BACK0002")&&saved.size==ML_RAW_BACKUP_BYTES);
+    unsigned after=writes;
+    assert(ml_backup_session_get(&f,3,&state,source,0,progress,&saved,&created)==ML_BAK_OK&&created==0&&writes==after);
+    assert(!clu(3)[96]); /* no BACK0003 on a return to the list */
+    assert(ml_backup_session_match(&f,3,&state,source,0,progress,&saved)==ML_BAK_OK&&writes==after);
+    assert(ml_backup_session_get(&f,2,&state,source,0,progress,&saved,&created)==ML_BAK_REOPEN&&writes==after);
+    clu(state.first)[0]^=1;
+    assert(ml_backup_session_match(&f,3,&state,source,0,progress,&saved)==ML_BAK_VERIFY&&writes==after);
+    clu(state.first)[0]^=1;
+    fail_flush=flushes+1;
+    assert(ml_backup_session_match(&f,3,&state,source,0,progress,&saved)==ML_BAK_REOPEN&&writes==after);
+    fail_flush=0;
+    sf_put(clu(3)+64+26,2,5); /* changed directory entry */
+    assert(ml_backup_session_get(&f,3,&state,source,0,progress,&saved,&created)==ML_BAK_REOPEN&&writes==after);
+    untouched();
+    puts("PASS: new session backup only, reuse without duplicate writes, final match, reject changed identity/data/flush");
     free(disk);
 }

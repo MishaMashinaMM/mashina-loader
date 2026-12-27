@@ -2,6 +2,8 @@
 
 P8 confirmed generic installs and return-to-browser navigation on the owner's stock-bootloader old-chip FM1 (navigation tested 2026-12-27, build 3af9dc7). P9A is a separate temporary RAM utility that captures the complete raw 1 MiB NOR, including boot and reserved regions, to a new file. It is not an installer. NOR erase/program and arm functions are not compiled or linked. Both known 1 MiB NOR JEDEC IDs (856014 and B36014) are accepted.
 
+**Physical result (2026-12-27, build f9a2cee): PASS.** Owner reported all steps passed, BACK0001.BIN saved, full readback and normal firmware restart. Independently computed SHA-256 for the M-Flasher reference and the USB file both equaled `F29A8A0430FDE728F914F3B0D754A98C0B68D6B1B3680488BF56820084546F7B` (PowerShell comparison returned True). This validates the raw backup against the external PC tool on the old-chip stock-bootloader unit; new-chip backup creation and other bootloader configurations are not physically tested.
+
 ## Hardware test
 
 1. Download the successful **mashina-loader-phase9a-USB-BACKUP-ONLY** artifact from Actions; extract it. Copy `mashina-loader-phase9a-backup-ram.bin` into the Windows folder containing `m-flasher.exe`. No LOADER.BIN replacement is needed for this isolated test.
