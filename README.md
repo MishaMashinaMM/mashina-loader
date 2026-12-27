@@ -4,6 +4,8 @@
 
 Install MASHINA LOADER once, then choose from compatible FM1 `.fwsc` files on your USB stick whenever you want to switch firmware. Your FM1 still starts its currently installed firmware normally. MASHINA LOADER works independently of the musical firmware and is not restricted to the MASHINA firmware family.
 
+**[Watch the installation and usage video tutorial on YouTube](https://www.youtube.com/watch?v=G4acHcpsaVQ)**
+
 ## Download
 
 **[MASHINA LOADER v0.1.0](https://github.com/MishaMashinaMM/mashina-loader/releases/tag/v0.1.0)**
