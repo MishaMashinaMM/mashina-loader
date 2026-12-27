@@ -2,10 +2,12 @@
 
 P9A physically passed on the stock-bootloader FM1 (856014): the USB-made raw backup and independently read M-Flasher reference had identical SHA-256. This combines the already tested USB backup and standard firmware install. It is a RAM-only launch test; no permanent bootloader modifications. Old/new 1 MiB NOR write paths remain enabled with the standard gates; new chip and m-bootloader hardware remain unverified.
 
+**Physical result (2026-12-27, build ac016d5): PASS.** Owner reported all test steps passed and the new firmware runs after restart on the old-chip stock-bootloader FM1. No independent recovery or new-chip/m-bootloader hardware test is implied by this result. Next milestone: [resident USB boot](TESTING_RESIDENT_BOOT.md).
+
 ## Hardware test
 
 1. Download/extract the successful **mashina-loader-phase9b-AUTO-BACKUP-EXPERIMENTAL** artifact. Copy `mashina-loader-p9b-usb-bootstrap-ram.bin` to the Windows M-Flasher directory (the one containing m-flasher.exe). Keep its filename.
-2. On the FAT32 stick, replace `LOADER/LOADER.BIN` with the matching new file from the same artifact. Keep original .fwsc files in `FIRMWARE`. Keep the existing BACK0001.BIN and any backups; P9B will generate another unused BACKnnnn.BIN and will never modify BEFORE.BIN. No PC-prepared backup is needed. Save musical data you care about with the firmware's own export/backup if available. Copy important USB contents to PC as a precaution. The first writer still requires 1 MiB contiguous free space and a free end-of-directory entry. Safely eject the stick.
+2. On the FAT32 stick, replace `LOADER/LOADER.BIN` with the matching new file from the same artifact. Keep original .fwsc files in `FIRMWARE`. Keep the existing BACK0001.BIN and any backups; P9B will generate another unused BACKnnnn.BIN and will never modify BEFORE.BIN. No PC-prepared backup is needed. Save musical data you care about with the firmware's own export/backup if available. Copy important USB contents to PC as a precaution. Keep at least 16 MiB free on the stick as practical headroom, not an enforced minimum. Each backup is 1 MiB; the first writer still requires a contiguous free cluster run of that size and a free end-of-directory entry. Total free space alone cannot guarantee those conditions. If allocation fails, copy important contents to a PC and use another FAT32 stick, or reformat only after backing everything up. Safely eject the stick.
 3. Power on FM1, connect it to the PC, enter download mode in M-Flasher, close the GUI. Open PowerShell in the M-Flasher folder.
 4. With FM1 still connected and in download mode, run:
 
