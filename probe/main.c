@@ -581,7 +581,7 @@ __attribute__((noreturn)) void probe_main(void){
 #endif
 #elif defined(PHASE3_RAM)
 #if defined(ML_USB_AUTO_BACKUP)
-    textline(8,"MASHINA LOADER P9B",0xfd20,2);
+    textline(8,"MASHINA LOADER",0xfd20,2);
 #elif defined(ML_USB_APP_START)
     textline(8,"MASHINA LOADER P8",0xfd20,2);
 #elif defined(ML_FWSC_BROWSER)
@@ -617,7 +617,7 @@ __attribute__((noreturn)) void probe_main(void){
 #elif defined(ML_USB_APP_CHAIN)
     textline(32,"USB BOOTSTRAP - RAM TEST",0xfd20,1);
 #elif defined(ML_USB_AUTO_BACKUP)
-    textline(32,"AUTO BACKUP - EXPERIMENTAL",0x07e0,1);
+    textline(32,"USB FIRMWARE INSTALLER",0x07e0,1);
 #elif defined(ML_USB_APP_START)
     textline(32,"STARTED FROM USB - EXPERIMENTAL",0x07e0,1);
 #elif defined(ML_STANDARD_INSTALL)
@@ -898,7 +898,7 @@ check_selected_again: ;
 #ifdef ML_STANDARD_INSTALL
     if(inspect_hw.jedec==0xb36014u){
 #ifdef ML_USB_AUTO_BACKUP
-        textline(206,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
+        textline(206,"FLASH CHIP: B36014",0xfd20,1);
         textline(218,"NEW CHIP - NOT HARDWARE TESTED",0xfd20,1);
 #else
         textline(194,"B36014 - EXPERIMENTAL WRITE",0xfd20,1);
