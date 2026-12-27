@@ -2,6 +2,8 @@
 
 MASHINA LOADER lets you change the musical firmware on your FM1 using a USB stick. If you have not installed MASHINA LOADER yet, first follow the [one-time installation guide](INSTALLATION.md).
 
+**[Watch the installation and usage video tutorial on YouTube](https://www.youtube.com/watch?v=G4acHcpsaVQ)**
+
 ## Prepare your USB stick
 
 1. Use a FAT32 USB stick with at least 16 MiB of free space recommended.
