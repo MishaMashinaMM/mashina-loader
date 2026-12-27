@@ -1,4 +1,4 @@
-name: Prepare public experimental release package (no publication)
+name: Prepare public release package (no publication)
 on:
   push:
     paths:
@@ -24,12 +24,23 @@ jobs:
           run-id: 52114374745
           github-token: ${{ github.token }}
           path: tested-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: mashina-loader-phase9b-AUTO-BACKUP-EXPERIMENTAL
+          run-id: 52118481696
+          github-token: ${{ github.token }}
+          path: tested-stage
       - name: Build clean user package with exact physically tested binaries
-        run: python3 release/prepare.py tested-artifact dist
+        run: python3 release/prepare.py tested-artifact tested-stage dist
       - uses: actions/checkout@v4
         with:
           ref: e6ef90b6c0ba135f4c32b20b6f65bc9ee645e553
-          path: source-project
+          path: source-resident
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 15f15340c7a858fb55f81aaf825b7bf388827dfd
+          path: source-stage
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -40,15 +51,16 @@ jobs:
       - name: Bundle exact corresponding source and checksums
         run: |
           set -euo pipefail
-          mkdir -p source-bundle/mashina-loader source-bundle/m-bootloader
-          git -C source-project archive HEAD | tar -x -C source-bundle/mashina-loader
+          mkdir -p source-bundle/mashina-loader-resident source-bundle/mashina-loader-stage source-bundle/m-bootloader
+          git -C source-resident archive HEAD | tar -x -C source-bundle/mashina-loader-resident
+          git -C source-stage archive HEAD | tar -x -C source-bundle/mashina-loader-stage
           git -C source-upstream archive HEAD | tar -x -C source-bundle/m-bootloader
           cp release/BUILDING.md source-bundle/
-          python3 -c "import shutil; shutil.make_archive('dist/MASHINA-LOADER-v0.1.0-experimental-source', 'zip', 'source-bundle')"
+          python3 -c "import shutil; shutil.make_archive('dist/MASHINA-LOADER-v0.1.0-source', 'zip', 'source-bundle')"
           (cd dist && sha256sum *.zip > RELEASE-SHA256SUMS.txt)
           cat dist/RELEASE-SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: MASHINA-LOADER-v0.1.0-experimental-PREPARED
+          name: MASHINA-LOADER-v0.1.0-PREPARED
           path: dist/
           if-no-files-found: error
