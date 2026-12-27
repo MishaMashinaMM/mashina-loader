@@ -4,6 +4,8 @@ You only need to install MASHINA LOADER once. Afterward, you can switch between 
 
 You can install directly over either the factory bootloader or official m-bootloader.
 
+**[Watch the installation and usage video tutorial on YouTube](https://www.youtube.com/watch?v=G4acHcpsaVQ)**
+
 ## Before you start
 
 - Download [MASHINA LOADER v0.1.0](https://github.com/MishaMashinaMM/mashina-loader/releases/tag/v0.1.0) and extract `MASHINA-LOADER-v0.1.0.zip`.
