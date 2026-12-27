@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the exact, hardware-tested P10 binary pair; no rebuild or publish."""
+"""Package the exact, hardware-tested resident and USB stage binaries; no rebuild or publish."""
 import argparse
 import hashlib
 import json
@@ -8,19 +8,23 @@ import zipfile
 
 TESTED_COMMIT = "e6ef90b6c0ba135f4c32b20b6f65bc9ee645e553"
 UPSTREAM_COMMIT = "6e6aeaa62cda3bcb8dc6487d684b00c6f480379f"
-VERSION = "v0.1.0-experimental"
+STAGE_COMMIT = "15f15340c7a858fb55f81aaf825b7bf388827dfd"
+VERSION = "v0.1.0"
+PUBLIC_BOOT_NAME = "MASHINA-LOADER.boot"
 BOOT_NAME = "mashina-loader-p10-resident-EXPERIMENTAL.boot"
 EXPECTED = {
     BOOT_NAME: "6dc3dd59edbad126deeb145b2cc84ca0294ac0550673ff2cdb0029d5aa9262ac",
-    "LOADER/LOADER.BIN": "534bc6eef0bb498bd8b512a79578fb815592c42cf8bcf394741daa8621cb8fb2",
+    "LOADER/LOADER.BIN": "c73564453c519e2666f0ed381759e6c5d57cb650fe3d154029b675c9ea2a5228",
 }
 ROOT = Path(__file__).resolve().parents[1]
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
-def package(artifact, dist):
-    artifact, dist = Path(artifact), Path(dist)
+def package(artifact, stage, dist):
+    artifact, stage, dist = Path(artifact), Path(stage), Path(dist)
+    if (stage / "SOURCE-COMMIT.txt").read_text().strip() != STAGE_COMMIT:
+        raise ValueError("Unexpected USB-stage source commit")
     if (artifact / "SOURCE-COMMIT.txt").read_text().strip() != TESTED_COMMIT:
         raise ValueError("Unexpected tested source commit")
     if (artifact / "UPSTREAM-COMMIT.txt").read_text().strip() != UPSTREAM_COMMIT:
@@ -32,19 +36,19 @@ def package(artifact, dist):
         raise ValueError("Stage-0 or size gate mismatch")
     payloads = {}
     for filename, expected in EXPECTED.items():
-        data = (artifact / filename).read_bytes()
+        data = ((artifact if filename == BOOT_NAME else stage) / filename).read_bytes()
         if sha(data) != expected:
             raise ValueError(f"Hardware-tested SHA256 mismatch: {filename}")
         payloads[filename] = data
     if len(payloads[BOOT_NAME]) != 15680 or not 16 <= len(payloads["LOADER/LOADER.BIN"]) <= 32768:
         raise ValueError("Unexpected binary length")
     files = {
-        "PC/" + BOOT_NAME: payloads[BOOT_NAME],
+        "PC/" + PUBLIC_BOOT_NAME: payloads[BOOT_NAME],
         "USB/LOADER/LOADER.BIN": payloads["LOADER/LOADER.BIN"],
         "USB/FIRMWARE/PLACE_FWSC_FILES_HERE.txt": b"Copy compatible FM1 .fwsc packages into this folder.\n",
         "SHA256SUMS.txt": "".join(
             f"{EXPECTED[k]}  {dest}\n" for k, dest in (
-                (BOOT_NAME, "PC/" + BOOT_NAME),
+                (BOOT_NAME, "PC/" + PUBLIC_BOOT_NAME),
                 ("LOADER/LOADER.BIN", "USB/LOADER/LOADER.BIN"))
         ).encode(),
         "START-HERE.md": (ROOT / "release/START-HERE.md").read_bytes(),
@@ -56,6 +60,8 @@ def package(artifact, dist):
     files["recovery/README.md"] = (ROOT / "recovery/README.md").read_bytes()
     for path in ("SOURCE-COMMIT.txt", "UPSTREAM-COMMIT.txt", "BASELINE.json", "CANDIDATE.json"):
         files["provenance/" + path] = (artifact / path).read_bytes()
+    files["provenance/USB-STAGE-SOURCE-COMMIT.txt"] = (stage / "SOURCE-COMMIT.txt").read_bytes()
+    files["provenance/USB-STAGE-SHA256SUMS.txt"] = (stage / "SHA256SUMS").read_bytes()
     dist.mkdir(parents=True, exist_ok=True)
     name = "MASHINA-LOADER-" + VERSION + ".zip"
     output = dist / name
@@ -76,6 +82,7 @@ def package(artifact, dist):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("artifact", type=Path)
+    p.add_argument("stage", type=Path)
     p.add_argument("dist", type=Path)
     a = p.parse_args()
-    package(a.artifact, a.dist)
+    package(a.artifact, a.stage, a.dist)
