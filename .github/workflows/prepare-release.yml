@@ -1,4 +1,4 @@
-name: Prepare public release package (no publication)
+name: Prepare MASHINA LOADER release
 on:
   push:
     paths:
@@ -64,3 +64,42 @@ jobs:
           name: MASHINA-LOADER-v0.1.0-PREPARED
           path: dist/
           if-no-files-found: error
+
+  publish-v010:
+    # One-time, explicitly authorized release commit; normal pushes only prepare packages.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish MASHINA LOADER v0.1.0'
+    needs: package-tested-binaries
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MASHINA-LOADER-v0.1.0-PREPARED
+          path: dist
+      - name: Verify release archives before publishing
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c RELEASE-SHA256SUMS.txt
+          python3 -m zipfile -t MASHINA-LOADER-v0.1.0.zip
+          python3 -m zipfile -t MASHINA-LOADER-v0.1.0-source.zip
+      - name: Publish v0.1.0 and verify assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.1.0 \
+            dist/MASHINA-LOADER-v0.1.0.zip \
+            dist/MASHINA-LOADER-v0.1.0-source.zip \
+            dist/RELEASE-SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "MASHINA LOADER v0.1.0" \
+            --notes-file docs/RELEASE_NOTES.md \
+            --latest
+          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,assets
