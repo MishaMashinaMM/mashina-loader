@@ -16,7 +16,17 @@
 
 1. Download/extract M-Flasher for your OS from the official releases. Connect only the intended FM1 directly to the computer, with no OTG stick or USB hub.
 2. Put it in ROM download mode: if official m-bootloader is already installed, switch FM1 off, hold REC while switching it on, then release REC after startup. With the stock bootloader and a working compatible musical firmware, use M-Flasher's **DOWNLOAD MODE** button, or **CHOOSE ITS MIDI PORT** if M-Flasher does not recognize its MIDI name. Some firmwares have their own entry method; see [M-Flasher usage](https://github.com/jvitkauskas/m-flasher/blob/v0.13.0/docs/usage.md). A blank LCD is expected in ROM mode. If software cannot enter ROM, stop rather than attempting a blind write.
-3. M-Flasher must identify **FM-1**, the installed bootloader and a supported flash chip; check the application and unit identity. Take **Back up the whole flash → Save full backup**; retain the 1 MiB BIN and accompanying JSON together on the computer, not just the stick. Keep any firmware-specific project/sample export separately. Before an experimental bootloader write, save a second full backup and verify the BIN files match. Do not reuse another device's backup.
+3. M-Flasher must identify **FM-1**, the installed bootloader and a supported flash chip; check the application and unit identity. Take **Back up the whole flash → Save full backup**; retain the 1 MiB BIN and accompanying JSON together on the computer, not just the stick. Keep any firmware-specific project/sample export separately. Before an experimental bootloader write, save a second full backup while FM1 is still in the same download-mode session and verify the BIN files match. Do not reuse another device's backup.
+
+On Windows, for example, save both BIN/JSON pairs as `FM1-before-A` and `FM1-before-B` in the M-Flasher directory (the actual BIN names should be `FM1-before-A.bin` and `FM1-before-B.bin`). Open PowerShell in that directory as described below and run:
+
+```powershell
+(Get-Item .\FM1-before-A.bin).Length
+(Get-Item .\FM1-before-B.bin).Length
+(Get-FileHash .\FM1-before-A.bin).Hash -eq (Get-FileHash .\FM1-before-B.bin).Hash
+```
+
+Expected: `1048576`, `1048576`, `True`. Stop if the comparison fails. Keep both backups and matching JSON files.
 
 ## 2. Install the resident bootloader once
 
@@ -24,7 +34,7 @@ The physically verified transition is **stock → official m-bootloader 3.1 → 
 
 ### Windows (tested)
 
-1. Copy the file named `mashina-loader-p10-resident-EXPERIMENTAL.boot` from the package's `PC` folder into the folder containing `m-flasher.exe`. Do not copy it to the USB stick or rename it to FWSC. Verify its SHA-256 against the supplied SHA256SUMS; use `Get-FileHash .\mashina-loader-p10-resident-EXPERIMENTAL.boot -Algorithm SHA256` when in the M-Flasher directory.
+1. Copy the file named `mashina-loader-p10-resident-EXPERIMENTAL.boot` from the package's `PC` folder into the folder containing `m-flasher.exe`. Do not copy it to the USB stick or rename it to FWSC. Verify its SHA-256 against the supplied SHA256SUMS.txt; use `Get-FileHash .\mashina-loader-p10-resident-EXPERIMENTAL.boot -Algorithm SHA256` when in the M-Flasher directory.
 2. If the FM1 has the original stock bootloader, download [official **fm1-uboot.boot** v3.1](https://github.com/jvitkauskas/m-bootloader/releases/tag/v3.1) and copy that file into the same M-Flasher folder. Verify it using the upstream release checksum. Leave the FM1 connected and in download mode; close the M-Flasher GUI. Open File Explorer in the folder containing m-flasher.exe, type `powershell` in the Explorer address bar and press Enter to open PowerShell there.
 3. **Stock starting point only:** run the following command. Verify the plan identifies FM-1, official bootloader 3.1-f71b87f and only the boot area 0x00000–0x03FFF (4 sectors / 16 KiB). Type `yes` only if correct. Wait for all sectors to be verified; if anything fails, do not power off or disconnect.
 
@@ -32,7 +42,7 @@ The physically verified transition is **stock → official m-bootloader 3.1 → 
    Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "bootloader --file .\fm1-uboot.boot" -NoNewWindow -Wait
    ```
 
-   On success, switch off FM1, disconnect USB, switch on normally, check your musical app, then switch off and reconnect the PC cable. Hold REC while switching on to re-enter download mode and release REC after startup. Check that official m-bootloader is recognized. Retain the original stock backups; make a fresh same-unit backup pair of the current boot/app state for immediate recovery from the next write.
+   On success, switch off FM1, disconnect USB, switch on normally, check your musical app, then switch off and reconnect the PC cable. Hold REC while switching on to re-enter download mode and release REC after startup. Check that official m-bootloader is recognized using `Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "info" -NoNewWindow -Wait` in PowerShell. Retain the original stock backups; use the same backup procedure with two new filenames (e.g. `FM1-before-resident-A.bin` and `FM1-before-resident-B.bin`) for immediate recovery from the next write. Close the GUI before running CLI commands.
 4. **With official m-bootloader installed and FM1 in download mode**, run:
 
    ```powershell
