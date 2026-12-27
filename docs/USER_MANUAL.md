@@ -26,7 +26,7 @@ Use the trusted LOADER.BIN supplied with the resident release. No renaming of FW
 6. Wait for **INSTALL OK**. Do not switch off or unplug powered OTG during write or backup verification. If INSTALL STOPPED or another write/verification failure appears, preserve power and report the exact message; do not blindly reboot.
 7. Switch FM1 off, disconnect OTG, then switch it on normally. The new firmware starts. The same PLAY-at-startup method works independently of the installed musical firmware.
 
-The old bootloader and unit reserve are excluded from a normal FWSC installation; the menu remains available after a compatible install. Automatic backup files are full raw flash snapshots, not application-specific project exports. They are never silently deleted or overwritten. Musical presets/samples/projects may be overwritten by a package or initialized by the new firmware; export what matters before switching. A raw backup may be restored from PC with M-Flasher when appropriate. This version does **not** restore arbitrary raw BIN backups from USB.
+The resident bootloader and unit reserve are excluded from a normal FWSC installation; the menu remains available after a compatible install. Automatic backup files are full raw flash snapshots, not application-specific project exports. They are never silently deleted or overwritten. Musical presets/samples/projects may be overwritten by a package or initialized by the new firmware; export what matters before switching. A raw backup may be restored from PC with M-Flasher when appropriate. This version does **not** restore arbitrary raw BIN backups from USB.
 
 ## Recovery buttons
 
@@ -34,7 +34,7 @@ The old bootloader and unit reserve are excluded from a normal FWSC installation
 |---|---|
 | Boot installed app | Normal power-on; or BOOT APP in recovery menu |
 | USB firmware selection | Hold PLAY while switching on, release, select USB STICK |
-| Computer download mode | Hold REC while switching on, then release. Connect normal data cable to PC; blank screen is expected before M-Flasher takes over |
+| Computer download mode | With the PC data cable already connected, hold REC while switching on, then release after about two seconds. A blank screen is expected before M-Flasher takes over. Alternatively choose DOWNLOAD MODE in the PLAY-at-startup menu |
 | Recovery menu MIDI mode | Select MIDI MODE; the upstream function is retained, but has not been physically retested on this derivative |
 
 No stick or missing LOADER.BIN yields USB LOAD ERROR. A corrupt APP1 image fails validation (e.g. BAD LOADER.BIN). Return to BOOT APP or restart and use a valid stick. A successful checksum is not authentication: use only the trusted release file. Normal firmware updates that replace the bootloader itself could remove standalone USB access; reinstall the resident bootloader if appropriate using the one-time procedure.
