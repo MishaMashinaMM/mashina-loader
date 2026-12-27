@@ -1,18 +1,18 @@
 # MASHINA LOADER v0.1.0
 
-Install compatible FM1 firmware directly from USB. Old-chip FM1 tests passed on two units, with either original stock or official m-bootloader as the starting point. New-chip support is enabled but awaits physical testing.
-
 ## Install once using your computer
 
-Read **[docs/INSTALLATION.md](docs/INSTALLATION.md)** first. One bootloader operation with M-Flasher installs MASHINA LOADER directly from stock or official m-bootloader. No intermediate bootloader installation is required. Keep a full same-unit recovery backup; M-Flasher automatically saves one before writing.
+Follow **[docs/INSTALLATION.md](docs/INSTALLATION.md)**. You can install MASHINA LOADER directly over the factory bootloader or official m-bootloader, with no intermediate step.
 
-- PC/MASHINA-LOADER.boot is the bootloader file (not a FWSC).
-- USB/ contains the USB installer and a folder for your own firmware files.
+- PC/MASHINA-LOADER.boot is the bootloader file for M-Flasher.
+- USB/ contains the USB installer and a folder for your firmware files.
 
-## Use without a computer after setup
+## Switch firmware without a computer
 
-Copy the contents of USB/ to the root of a FAT32 stick, add original .fwsc files to FIRMWARE, and keep space for backups. Connect powered OTG while FM1 is off, hold PLAY while switching on, release when the menu appears, select USB STICK and browse the firmware files. One brief PLAY press selects and verifies the firmware and creates a backup; a second separate brief PLAY press confirms the install.
+Copy the contents of USB/ to a FAT32 USB stick, add your .fwsc files to FIRMWARE, and keep at least 16 MiB free. With FM1 off, connect powered OTG, hold PLAY while switching on, then release when the menu appears. Select USB STICK and browse the firmware files. One brief PLAY press checks the selected firmware and backs up your FM1; a second brief PLAY press confirms installation.
 
-Read **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)** for exact steps, timeout, cancel and backup behavior. See [release notes](docs/RELEASE_NOTES.md) for hardware and package compatibility limitations. No firmware packages or computer flasher executables are included. XIAO is an emergency fallback only, not part of normal installation.
+**[docs/USER_MANUAL.md](docs/USER_MANUAL.md)** explains the procedure, backup and troubleshooting.
+
+Old-chip FM1 (856014) has been hardware-tested. New-chip FM1 (B36014) support is enabled but has not yet been hardware-tested. Firmware files and M-Flasher are not included.
 
 Project: https://github.com/MishaMashinaMM/mashina-loader
