@@ -1,70 +1,60 @@
-# MASHINA LOADER — one-time installation (experimental v0.1.0)
+# MASHINA LOADER v0.1.0 — one-time installation
 
-**Read this first.** MASHINA LOADER is a bootloader for the M-VAVE FM1, not a musical firmware. You install it once on FM1's boot area using a computer. After that, installing supported FWSC packages from powered USB OTG does not require M-Flasher or a computer. Normal power-on still starts your current musical firmware.
+MASHINA LOADER replaces only the bootloader on M-VAVE FM1. After this one-time computer installation, compatible .fwsc firmware packages can be installed from a powered USB stick without a computer. Normal power-on still starts your existing firmware.
+
+**Direct installation from either the original M-VAVE stock bootloader or official m-bootloader has passed on old-chip FM1 hardware. No intermediate bootloader is required.**
 
 ## What you need
 
-- An FM1 with a charged battery, a working means of entering ROM download mode, and a direct USB data cable.
-- A computer running M-Flasher. [M-Flasher v0.13.0](https://github.com/jvitkauskas/m-flasher/releases/tag/v0.13.0) on Windows was used for the physical tests.
-- The MASHINA LOADER experimental package (not an old size report, RAM artifact, or recovery UF2).
-- A powered USB OTG adapter and FAT32 USB stick. Keep at least 16 MiB free as practical headroom.
-- A copy of the musical FWSC packages you want to install, saved locally. They are not included.
+- M-VAVE FM1, charged battery, direct USB data cable and working ROM download mode.
+- [M-Flasher v0.13.0](https://github.com/jvitkauskas/m-flasher/releases/tag/v0.13.0) (Windows tested).
+- Extracted MASHINA-LOADER-v0.1.0.zip, containing PC/MASHINA-LOADER.boot and USB/LOADER/LOADER.BIN.
+- Powered USB OTG adapter and FAT32 USB stick, with at least 16 MiB free as practical headroom.
+- Compatible FM1 .fwsc firmware files of your choice (not included).
 
-**Hardware:** old NOR `856014` physically passed. New NOR `B36014` is enabled in the standard installer but has not passed a physical test in this project. This is an experimental release candidate, not a guarantee for every FM1 or package. An initial bootloader write interrupted by power loss could require independent hardware recovery. Keep a full same-unit backup and do not start if you cannot enter download mode. XIAO is an independent recovery fallback, not a routine installation accessory.
+Old NOR chip 856014 passed physical testing on two units. New NOR B36014 support is enabled in the standard installer but remains physically untested. A failed initial bootloader write could require independent hardware recovery. Do not proceed if you have no working download mode, or cannot keep power and USB stable. Back up anything valuable before flashing.
 
-## 1. Back up the FM1
+## 1. Enter download mode
 
-1. Download/extract M-Flasher for your OS from the official releases. Connect only the intended FM1 directly to the computer, with no OTG stick or USB hub.
-2. Put it in ROM download mode: if official m-bootloader is already installed, switch FM1 off, hold REC while switching it on, then release REC after startup. With the stock bootloader and a working compatible musical firmware, use M-Flasher's **DOWNLOAD MODE** button, or **CHOOSE ITS MIDI PORT** if M-Flasher does not recognize its MIDI name. Some firmwares have their own entry method; see [M-Flasher usage](https://github.com/jvitkauskas/m-flasher/blob/v0.13.0/docs/usage.md). A blank LCD is expected in ROM mode. If software cannot enter ROM, stop rather than attempting a blind write.
-3. M-Flasher must identify **FM-1**, the installed bootloader and a supported flash chip; check the application and unit identity. Take **Back up the whole flash → Save full backup**; retain the 1 MiB BIN and accompanying JSON together on the computer, not just the stick. Keep any firmware-specific project/sample export separately. Before an experimental bootloader write, save a second full backup while FM1 is still in the same download-mode session and verify the BIN files match. Do not reuse another device's backup.
+1. Download and extract M-Flasher for your computer. Connect only the intended FM1 directly to the PC using its USB data cable, without an OTG adapter or hub.
+2. With the stock bootloader and a compatible running musical firmware, use M-Flasher's DOWNLOAD MODE button (or CHOOSE ITS MIDI PORT if needed). With official m-bootloader or MASHINA LOADER already installed: switch FM1 off, keep the PC cable connected, hold REC, switch FM1 on and release REC after about two seconds. A blank display is normal before M-Flasher takes over. If cold REC does not work, hold PLAY at power-on to enter the recovery menu, release PLAY and select DOWNLOAD MODE. For other firmware-specific methods, see [M-Flasher's instructions](https://github.com/jvitkauskas/m-flasher/blob/v0.13.0/docs/usage.md). Stop if the device is not recognized.
+3. Confirm M-Flasher identifies the correct FM-1, its flash chip, app status and unit identity.
+4. Recommended precaution: use Back up the whole flash / Save full backup in M-Flasher and retain the full same-unit BIN and associated JSON off the USB stick. Export important musical projects separately. M-Flasher also makes an automatic full backup before the bootloader write. The extra manual backup and the two-dump comparison used during development are not prerequisites for installation.
 
-On Windows, for example, save both BIN/JSON pairs as `FM1-before-A` and `FM1-before-B` in the M-Flasher directory (the actual BIN names should be `FM1-before-A.bin` and `FM1-before-B.bin`). Open PowerShell in that directory as described below and run:
+## 2. Install MASHINA LOADER directly (Windows)
 
-```powershell
-(Get-Item .\FM1-before-A.bin).Length
-(Get-Item .\FM1-before-B.bin).Length
-(Get-FileHash .\FM1-before-A.bin).Hash -eq (Get-FileHash .\FM1-before-B.bin).Hash
-```
-
-Expected: `1048576`, `1048576`, `True`. Stop if the comparison fails. Keep both backups and matching JSON files.
-
-## 2. Install the resident bootloader once
-
-The physically verified transition is **stock → official m-bootloader 3.1 → MASHINA LOADER**. If official m-bootloader is already installed, skip the first write. A direct stock → MASHINA LOADER transition is expected to use the same upstream planner but has not yet been physically tested; use the verified route until that changes.
-
-### Windows (tested)
-
-1. Copy the file named `mashina-loader-p10-resident-EXPERIMENTAL.boot` from the package's `PC` folder into the folder containing `m-flasher.exe`. Do not copy it to the USB stick or rename it to FWSC. Verify its SHA-256 against the supplied SHA256SUMS.txt; use `Get-FileHash .\mashina-loader-p10-resident-EXPERIMENTAL.boot -Algorithm SHA256` when in the M-Flasher directory.
-2. If the FM1 has the original stock bootloader, download [official **fm1-uboot.boot** v3.1](https://github.com/jvitkauskas/m-bootloader/releases/tag/v3.1) and copy that file into the same M-Flasher folder. Verify it using the upstream release checksum. Leave the FM1 connected and in download mode; close the M-Flasher GUI. Open File Explorer in the folder containing m-flasher.exe, type `powershell` in the Explorer address bar and press Enter to open PowerShell there.
-3. **Stock starting point only:** run the following command. Verify the plan identifies FM-1, official bootloader 3.1-f71b87f and only the boot area 0x00000–0x03FFF (4 sectors / 16 KiB). Type `yes` only if correct. Wait for all sectors to be verified; if anything fails, do not power off or disconnect.
+1. Copy **MASHINA-LOADER.boot** from the release ZIP's PC folder into the folder containing m-flasher.exe.
+2. Leave FM1 connected and in download mode. Close the M-Flasher GUI. Open that folder in File Explorer, type `powershell` in its address bar and press Enter. This opens PowerShell in the correct directory.
+3. Verify the downloaded file against the release ZIP's SHA256SUMS.txt:
 
    ```powershell
-   Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "bootloader --file .\fm1-uboot.boot" -NoNewWindow -Wait
+   Get-FileHash .\MASHINA-LOADER.boot -Algorithm SHA256
    ```
 
-   On success, switch off FM1, disconnect USB, switch on normally, check your musical app, then switch off and reconnect the PC cable. Hold REC while switching on to re-enter download mode and release REC after startup. Check that official m-bootloader is recognized using `Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "info" -NoNewWindow -Wait` in PowerShell. Retain the original stock backups; use the same backup procedure with two new filenames (e.g. `FM1-before-resident-A.bin` and `FM1-before-resident-B.bin`) for immediate recovery from the next write. Close the GUI before running CLI commands.
-4. **With official m-bootloader installed and FM1 in download mode**, run:
+   Compare the complete SHA-256, ignoring letter case. Stop if different.
+4. In the same PowerShell window, run:
 
    ```powershell
-   Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "bootloader --file .\mashina-loader-p10-resident-EXPERIMENTAL.boot" -NoNewWindow -Wait
+   Start-Process -FilePath ".\m-flasher.exe" -ArgumentList "bootloader --file .\MASHINA-LOADER.boot" -NoNewWindow -Wait
    ```
 
-   Verify that the proposed bootloader is `3.1-6e6aeaa-d-ml10` for FM-1, and that the only write is the 16 KiB boot area `0x00000–0x03FFF`. The chip key is kept. Do not use `--yes` or a raw flash/firmware command. Confirm by typing `yes` and press Enter once. Do not interrupt USB or power during the write. Wait for **Done: everything written is verified** and the FM1's **DONE - VERIFIED** screen.
-5. Switch FM1 off, disconnect USB, and switch it on normally. Check the existing musical firmware. Then test cold REC (with normal PC data cable connected) and M-Flasher info to check `3.1-6e6aeaa-d-ml10 (fm1)`, app OK and the original identity. Switch off again, disconnect the cable, hold PLAY while switching on, release when the recovery menu appears. The menu should offer **USB STICK**, **BOOT APP**, **DOWNLOAD MODE**, **MIDI MODE**. Test BOOT APP. The version may be shown over the menu heading; the version and USB STICK entry distinguish the resident build.
+5. Confirm the plan identifies FM-1, the new bootloader version 3.1-6e6aeaa-d-ml10, and **only** the four boot sectors 0x00000–0x03FFF (16 KiB). The unit's chip key is kept. If correct, type `yes` and press Enter. Do not unplug or power off during writing. M-Flasher saves a recovery backup (on Windows, normally Documents/M-Flasher/backups); retain the exact backup for this unit.
+6. Wait for **Done: everything written is verified** and the FM1's DONE - VERIFIED screen. If an error occurs during writing, leave power and the connection stable and seek recovery advice; do not blindly restart.
+7. Switch FM1 off, disconnect the computer USB cable, and switch it on normally. Check that your existing musical firmware starts. That is the entire one-time bootloader installation.
 
-The explicit Windows `Start-Process -NoNewWindow -Wait` invocation is used because the GUI-subsystem command can otherwise leave the PowerShell prompt active and fail to accept typed confirmation. If it is unresponsive, do not terminate a write or disconnect the unit; inspect the FM1 screen and seek support.
-
-Other OSes: M-Flasher documents CLI `m-flasher bootloader --file PATH_TO_BOOT`, with corresponding CLI location for your OS. The FM1 hardware transition was tested via Windows; other desktop environments have not been separately tested here.
+The same command is used for either starting bootloader. If MASHINA LOADER is already installed at this version, do not rewrite the bootloader merely to update LOADER.BIN. On Windows, use the explicit Start-Process invocation to ensure the command receives typed confirmation. Other OSes: follow M-Flasher's documented command-line invocation, `m-flasher bootloader --file PATH_TO_BOOT`; those desktop environments were not separately hardware-tested here.
 
 ## 3. Prepare the USB stick
 
-1. Copy important USB contents and backups to a computer first. Use FAT32 (formatting erases existing contents). Check free space.
-2. Copy the **contents** of the package's `USB` folder to the USB stick's root (do not copy the containing USB folder). Confirm that `LOADER/LOADER.BIN` exists in that location.
-3. Copy the compatible FM1 `.fwsc` files into `FIRMWARE`. Keep their original filenames. Never put the resident `.boot` file or a backup BIN in FIRMWARE. Existing numbered backups in LOADER must not be removed or overwritten.
-4. Safely eject the stick. Follow [the user manual](USER_MANUAL.md) for routine standalone installations.
+1. Back up the contents of the stick first. Use FAT32 (formatting erases existing contents). Check free space.
+2. Copy the **contents** of the release ZIP's USB folder to the stick's root, not the enclosing USB folder. The stick must contain LOADER/LOADER.BIN and FIRMWARE/.
+3. Copy any compatible FM1 .fwsc files into FIRMWARE, keeping their original filenames. Do not put the .boot file or a backup BIN in FIRMWARE. Retain existing numbered LOADER backups.
+4. Safely eject the stick. Follow the [everyday USB installation instructions](USER_MANUAL.md).
 
-## If you have problems
+## Removing or replacing MASHINA LOADER
 
-If installation verification fails, keep power and data connection stable and consult the M-Flasher logs. Do not blindly retry or restart after a partial flash write. Normal boot, cold REC, and the upstream recovery menu are retained; the independent XIAO boot-only recovery procedure is a separate advanced fallback with strict same-unit backup checks, physically tested on the old chip only. See [recovery documentation](../recovery/README.md) and [hardware test record](TESTING_RESIDENT_BOOT.md) in the project repository. Do not use the XIAO recovery helper for normal firmware installation.
+MASHINA LOADER retains ROM download mode. It does not prevent another compatible FM1 bootloader from being installed. For example, to install [official m-bootloader](https://github.com/jvitkauskas/m-bootloader/releases), use M-Flasher's same bootloader command with the official downloaded fm1-uboot.boot file (copy into the M-Flasher folder first). Enter download mode with the PC data cable connected before switching on; close the GUI and confirm only the four boot sectors are written. To return to stock, consult [M-Flasher's documented stock bootloader extraction command](https://github.com/jvitkauskas/m-flasher/blob/v0.13.0/docs/usage.md) with the appropriate official FM1 firmware package. A full raw flash restoration also replaces application and user data, so do not confuse that with a bootloader-only replacement. The MASHINA LOADER menu will disappear once the resident bootloader is replaced.
+
+The upstream boot replacement mechanism and independent stock recovery were tested on old hardware; replacing this resident derivative through M-Flasher with each other bootloader has not been separately physically tested. An independent XIAO boot-only recovery path was tested from official m-bootloader to stock; it requires matched same-unit backups and has strict preflight conditions. XIAO is not needed in normal use. See [recovery documentation](../recovery/README.md) and [hardware test record](TESTING_RESIDENT_BOOT.md).
 
 Project: https://github.com/MishaMashinaMM/mashina-loader
