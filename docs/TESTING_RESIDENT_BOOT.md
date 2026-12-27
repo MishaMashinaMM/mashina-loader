@@ -18,4 +18,4 @@ Keep the current physically tested P9B RAM artifact available. No bootloader rep
 ## Recovery references
 
 - [M-Flasher](https://github.com/jvitkauskas/m-flasher) — upstream bootloader installation, backup, restore and ROM download options.
-- [FM1 development wiki](https://github.com/jvitkauskas/fm1-dev/wiki) — independent hardware recovery / USB_KEY documentation; verify exact hardware and instructions before connecting.
+- [FM1 development wiki](https://github.com/fm1-dev/wiki/blob/master/docs/Recovery.md) — independent hardware recovery / USB_KEY documentation; verify exact hardware and instructions before connecting.
